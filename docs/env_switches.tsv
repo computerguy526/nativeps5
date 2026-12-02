@@ -2108,6 +2108,8 @@ NPS5_AVPLAYER_VT_FAIL_AT	ps5recomp		pkg/runtime/modules/libSceAvPlayer/avplayer_
 NPS5_AVPLAYER_VT_FORCE_SW	ps5recomp		pkg/runtime/modules/libSceAvPlayer/avplayer_vt.h
 NPS5_BREW_PREFIX	nativeps5		scripts/build.sh
 NPS5_BUILD_JOBS	nativeps5		nps5.conf.example
+NPS5_BUILD_KYTY_LIB	nativeps5	set by tools/pack_standalone_app.py for nps5 build: the kyty_gpu.dylib to bundle (NPS5_KYTY_GPU_LIB, exported in every shell, does not select it)	tools/pack_standalone_app.py
+NPS5_BUILD_KYTY_LIB	ps5recomp	nps5 build: copy this kyty_gpu.dylib into the .app (dependencies relocated to @rpath) and run the .app with NPS5_GPU=kyty; opt-in, set only by the packer	pkg/pack/launchenv.go
 NPS5_BUILD_QOS	nativeps5	utility, background or maintenance: run the metallib compilers under taskpolicy -c at that QoS (default plain nice 5)	scripts/kk-libcache-build.sh
 NPS5_CACHE_COMPRESS	nativeps5	`0` stops `nps5 cache prepare` from APFS-compressing the finished cache folder, `1` forces on; unset: asks on a terminal (default yes), no question without one (default ON since 2026-11-28)	scripts/nps5lib/cachezip.py
 NPS5_CACHE_COMPRESS_MIN_AGE	nativeps5		scripts/nps5lib/cachezip.py
@@ -2215,6 +2217,7 @@ NPS5_KYTY_NO_SHUTDOWN	ps5recomp		pkg/runtime/modules/libSceAnyPS5/nps5_kyty.c
 NPS5_KYTY_PROGRESS_VERDICT	ps5recomp		pkg/runtime/modules/libSceAnyPS5/nps5_kyty.c
 NPS5_KYTY_STATS	ps5recomp	`=<seconds>` logs fault counts and time in the fault handler per interval	pkg/runtime/modules/libSceAnyPS5/nps5_kyty.c
 NPS5_KYTY_TRACE	ps5recomp		pkg/runtime/modules/libSceAnyPS5/nps5_kyty.c
+NPS5_LAUNCH_ENV_FILE	ps5recomp	nps5 build: a file of KEY=VALUE lines (the environment nps5 run composes for the title) that goes into the .app's launch.env; an absolute path of the build machine in it fails the build	pkg/pack/build.go
 NPS5_LAZY_DISPATCH	ps5recomp		pkg/runtime/core/recomp_runtime.c
 NPS5_LEAN	ps5recomp		pkg/cli/stamp.go
 NPS5_LEAN_CHECK	ps5recomp		pkg/runtime/core/nps5_lean.c
