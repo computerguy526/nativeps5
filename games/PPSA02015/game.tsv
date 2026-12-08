@@ -1,0 +1,9 @@
+# Experimental bring-up. See README.md for observed behavior with local changes.
+title_id	PPSA02015
+name	Death Stranding 2: On the Beach
+engine	Decima
+graphics	AGC
+build	01.013.000	eboot=58f7323ed574cdd6	canon=710db2eecff831d5	size=90647060
+package	01.013.000
+gpu	kyty
+stage	S0

@@ -223,6 +223,7 @@ need rebuilding (`prepare` again).
 | [ASTRO BOT](PPSA21564/README.md) | `PPSA21564` | 01.007 | Team Asobi in-house | `kyty` | boots; title 47 fps, world map 23 fps, levels 12-20 fps; not finished |
 | [A Game About Digging A Hole](PPSA30552/README.md) | `PPSA30552` | not recorded | Unreal Engine 5 | `anyps5` | boots; menu, intro and gameplay run at 37-60 fps; not finished |
 | [God of War Sons of Sparta](PPSA28997/README.md) | `PPSA28997` | 01.008.001 | Unity (IL2CPP) | `kyty` | bring-up, experimental; boots, intro, menu, new game and the first level (2026-11-24, M5 Pro 24 GB, p50 9.1 / p99 14.4 ms); audio and controller unverified |
+| [Death Stranding 2: On the Beach](PPSA02015/README.md) | `PPSA02015` | 01.013.000 | Decima | `kyty` | experimental; local changes reach Order No. 1 with rendering issues (2026-12-08, M5 Pro 24 GB); upstream reproduction open |
 
 No title is "supported". All are bring-up targets on one 24 GB Mac.
 
