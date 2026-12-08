@@ -68,6 +68,21 @@ with the current upstream pins remains open.
   deferred-lighting submission with shader `0x4b7c0de7f5da8ed4`. The writers
   and consumer of the suspected ambient-occlusion inputs remain unverified.
 
+## Engineering priorities and acceptance tests
+
+The numbered `fact.next_step_*` entries in [the game profile](game.tsv) record this order. The renderer observations
+come from earlier local test builds and serve as regression baselines.
+
+| Priority | Issue | Work and acceptance test |
+| --- | --- | --- |
+| 1 | **Establish a repeatable visual and timing baseline** | Use the “Return home with Lou” checkpoint, a fixed camera, and the same movement route. Record the display and internal render resolutions. Run timing tests on AC power with frame dumps and verbose logging disabled. Capture visual evidence in a separate run. Record guest frames, unique presented frames, median and 99th-percentile frame times, and peak footprint. Repeat from cold and warm caches. |
+| 2 | **Restore the dropped depth-producing pass** | Kyty dropped a 1920×1080 single-sample R32 color attachment paired with four-sample depth. Two later shaders read the surface, and a GPU readback found all **2,073,600 texels were zero**. Implement the mixed-sample path and preserve existing color wherever the depth test rejects a fragment. Verify covered and uncovered pixels in a small renderer test, then capture the producer and both consumers in the mission. |
+| 3 | **Find the first draw that corrupts Sam or the terrain** | Repeat the reference scene after restoring the attachment. If triangles still stretch, isolate one character draw and one terrain draw. Follow their indices, vertex and instance data, skinning or compute output, and final vertex positions. Check whether the shaders rely on the logged vertex-stage lane-zero fallback. Instrument the workaround that discards invalid GPU records to see whether it drops valid objects during play. Verify intact meshes while walking, turning the camera, and approaching terrain. |
+| 4 | **Verify texture streaming and level-of-detail transitions** | Kyty logged a level-of-detail statistics write spanning GPU-dirty and clean pages without notifying the memory tracker. Trace one report from GPU completion through guest consumption to the resulting asset request. A production run also logged **20 retried I/O page faults**. Verify the returned bytes and measure read delay. Use a repeatable approach, retreat, and checkpoint reload to distinguish normal detail changes from missing textures, persistent low detail, or pop-in. The cause of the stretched meshes remains open. |
+| 5 | **Make shader compilation and memory use reliable beyond the opening** | Keep `0x410b96c3d76ff27a` as a regression test. Its prepared Metal library loaded in **0.29 ms**. Test a clean install, warm relaunch, cache rejection and rebuild, repeated checkpoint loads, and travel into new areas. Attribute peaks to compiler memory, live GPU resources, and pending retirements. Require normal compilation, every required draw present, and a run free of guard exits and Metal allocation failures under **18,944 MiB**. |
+| 6 | **Reach sustained 60 FPS** | Once the scene renders correctly, measure guest CPU execution, command processing, shader and pipeline creation, GPU execution, streaming, and presentation separately. Optimize the largest measured contributor, then rerun the same route and compare timings and images. Check the game's frame cap and simulation pacing. The proposed target is **60 unique game frames per second at a stated resolution**, with 99th-percentile frame time at or below **16.67 ms** during representative traversal. Report loading transitions and cold-cache hitches separately. |
+| 7 | **Qualify the app for full play** | Complete New Game through the end of the first mission, including the unskipped opening, delivery interaction, checkpoint creation, quit, and resume. Extend coverage to later missions and longer sessions, including cutscenes, audio, controller input, menus, combat, and area transitions. Test the signed app from a fresh user profile with a documented game-data location. Record the Mac, macOS version, resolution, and settings that meet the target. Later-game coverage remains open. |
+
 ## Contributor starting points
 
 Establish the first differing input on the upstream pins, then isolate it in
