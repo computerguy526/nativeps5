@@ -7,6 +7,7 @@
 | Contribute | [../CONTRIBUTING.md](../CONTRIBUTING.md), then [../AGENTS.md](../AGENTS.md) (people too: it holds the run rules) |
 | Not repeat a dead end | [learnings.md](learnings.md) first, [playbook.md](playbook.md) for the full table |
 | Understand a subsystem | [reference/](reference/README.md) |
+| Learn how the renderer works and what we measured (draft) | [renderer/](renderer/README.md) |
 | Find the cause of something in a log | [agents/symptoms.md](agents/symptoms.md) |
 | Measure a change and write the PR evidence | [agents/evidence.md](agents/evidence.md) |
 | Work as or with a coding agent | [agents/README.md](agents/README.md) |
