@@ -1,0 +1,18 @@
+# Experimental bring-up. See README.md for observed behavior with local changes.
+title_id	PPSA02015
+name	Death Stranding 2: On the Beach
+engine	Decima
+graphics	AGC
+build	01.013.000	eboot=58f7323ed574cdd6	canon=710db2eecff831d5	size=90647060
+package	01.013.000
+gpu	kyty
+stage	S0
+
+# Engineering next steps in priority order. See README.md for the acceptance tests.
+fact.next_step_01	Establish a repeatable visual and timing baseline	Repeat the same checkpoint and route on AC power with cold and warm caches. Capture images separately from timing and record resolutions, guest and unique presented frames, p50, p99 and peak footprint.
+fact.next_step_02	Restore the dropped depth-producing pass	Verify covered and uncovered pixels for single-sample R32 color with four-sample depth, then trace the producer and both consumers.
+fact.next_step_03	Find the first draw that corrupts Sam or the terrain	Trace character and terrain draw data and verify intact meshes while moving, turning and approaching terrain.
+fact.next_step_04	Verify texture streaming and level-of-detail transitions	Trace GPU reports and asset reads, then compare approach, retreat and checkpoint reload for texture loss or pop-in.
+fact.next_step_05	Make shader compilation and memory use reliable beyond the opening	Test clean and warm caches, cache rejection, checkpoint reload and new areas. Require all draws and no memory guard exit or Metal allocation failure under 18,944 MiB.
+fact.next_step_06	Reach sustained 60 FPS	Verify 60 unique game frames per second at a stated resolution, with p99 frame time at or below 16.67 ms during representative traversal.
+fact.next_step_07	Qualify the app for full play	Complete the first mission from New Game, verify save and resume, then qualify later missions and the signed app from a fresh user profile.
