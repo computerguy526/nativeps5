@@ -20,7 +20,7 @@ direct-Metal path all four are in hand.
 | MetalFX temporal instead of spatial | synthetic harness | 31.8 dB against 18.8 dB; frame-time difference inside noise | quality, not speed |
 | Lower MetalFX output size (1080p instead of 2432x1368) | platformer, Vulkan path | neutral: the post chain runs at output size but was not the bound | closed |
 | MetalFX spatial from 1440p to 4K, ray tracing on | 4K deferred workload, Vulkan path, M5 Pro, n=1 | 25.3 ms at 100 % game speed against 44.0 ms at 75 % at native 4K | shipped as the default render size |
-| Engine FSR3 path left on, scene 2260x1272 | UE5 title, Vulkan path | +17 ms against the control | MetalFX at the engine's slot instead |
+| Engine FSR3 path left on, scene 2260x1272 | UE5 title, Vulkan path (machine not recorded) | +17 ms against the control | MetalFX at the engine's slot instead |
 | The game's own temporal upscale plus a light sharpen, instead of MetalFX temporal | platformer, Vulkan path, M4 Pro and M5 Pro | MetalFX temporal was 2-8 % slower and used 100-400 MiB more there | default on that path |
 | MetalFX writes straight into the game's target (skip one copy) | platformer, direct Metal, M6, A-B-A | -0.15 ms GPU, -26 MiB, picture identical | kept |
 | Variable-rate shading (rasterization rate maps) on G-buffer and pre-pass | platformer, analysis | ceiling under 1 ms: every consumer samples the G-buffer by screen position in translated game code, so it needs a warp and an un-warp | closed |

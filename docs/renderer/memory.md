@@ -41,11 +41,11 @@ stays below the device limit Metal reports on a 16 GB Mac (9,699 MiB), but it is
 |---|---|---|---|
 | Texture resident trim: do not keep whole mip chains of textures that only have coarse levels resident | both paths | the largest single win: textures 7.5 GB down to 0.4-1.1 GB on direct Metal | equal |
 | Mip skip 2 (drop the two finest mips of large textures; virtual-texture pools excluded) | both paths | part of the above; 3 saves about 0.1 GB more and looks softer | equal |
-| One mapping per guest page for footprint purposes (alias-view trim) | Vulkan path, a large open-world workload | peak 19.7-20.6 to 16.2 GiB | equal |
+| One mapping per guest page for footprint purposes (alias-view trim) | Vulkan path, a large open-world workload (machine and run count not recorded) | peak 19.7-20.6 to 16.2 GiB | equal |
 | Turn off libmalloc's large-free cache (`MallocLargeCache=0`) | Vulkan path, M5 Pro, n=3 | 1.2-1.5 GB (large malloc 1.75 to 0.55 GB) | equal |
 | | direct Metal, M5 Pro, n=1 | 0.26 GB | 25.4 against 25.5 ms |
 | Compress the program cache on disk | Vulkan path, n=1 | read size 400 to 101 MiB, large malloc -0.3 GB | equal |
-| Scene resolution, a settings overlay and a GPU budget | UE title, first bring-up | 17-20 to 8.6-8.8 GB | menu faster |
+| Scene resolution, a settings overlay and a GPU budget | UE title, first bring-up (machine not recorded) | 17-20 to 8.6-8.8 GB | menu faster |
 
 ## 4. What did not work
 
