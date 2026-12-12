@@ -38,8 +38,38 @@ spend a week on an idea that sounds obvious.
   these pages.
 - **Frame time without game speed is not a result.** A title can draw at a steady rate while its simulation runs at
   half speed. See [testing.md](testing.md).
+- **Paths.** "Vulkan path" = the first renderer, on KosmicKrisp. "Direct Metal" = the new renderer (psm). Each number says
+  which path it was measured on.
+
+## Terms
+
+| Term | Meaning here |
+|---|---|
+| PM4 | The packet format of AMD command buffers. A PS5 game writes PM4 packets (register writes, draws, dispatches, waits) into its own memory and submits them. |
+| Command processor (CP) | The code that reads those packets in order and turns them into GPU work. On the console it is hardware; here it is software. |
+| Label | A memory word the GPU writes when it reaches a point in the command stream. The game polls it from the CPU or waits on it. |
+| WAIT_REG_MEM | A PM4 packet that makes the command stream itself wait until a memory word has a value. |
+| Indirect draw | A draw whose counts come from a buffer, often one a GPU kernel wrote earlier in the frame. |
+| Descriptor, user data | A PS5 shader finds its textures and buffers by reading descriptors from game memory, through pointers set in a few "user-data" registers. |
+| RDNA2 | The AMD GPU architecture of the PS5. Its shader bytecode is the input of our shader translation. |
+| SPIR-V, NIR, MSL, AIR | Shader forms on the way to the Apple GPU: SPIR-V (Khronos IR), NIR (Mesa's IR), MSL (Metal Shading Language, text), AIR (Apple's IR, built by Apple's compiler). |
+| SPIRV-Cross | An open-source tool that turns SPIR-V into MSL. |
+| Kyty | The open-source PS5 emulator project whose command processor, shader recompiler and Vulkan renderer we started from. |
+| KosmicKrisp | Mesa's Vulkan driver on top of Metal. |
+| psm | Our renderer written directly against Metal. In development, not yet released. |
+| Keel | Our replacement for the Kyty parts: a command processor, a register model and the plumbing around psm. In development, not yet released. |
+| MetalFX | Apple's upscaler (spatial and temporal modes). |
+| G-buffer | In deferred rendering, the set of render targets that hold surface data (colour, normals, depth) for a later lighting pass. |
+| Residency set | A Metal object that lists the memory the GPU may touch; changing it has a CPU cost. |
+| Footprint | macOS's count of a process's memory (`footprint` tool), including pages macOS has compressed. |
+| Game speed | The game's simulated time divided by real time. 100 % means the game runs at its intended pace. |
+| Census | A counting run that changes no behaviour and records what a planned change could act on, before it is built. |
+| A/B, A-B-A | Two arms (A without the change, B with it), run in turn on the same machine. |
+| Prepare (cold, warm) | Building every shader library and pipeline of a list before play. Cold: nothing cached yet. Warm: everything cached. |
+| Recorder | The thread that runs the command processor and records Metal commands. psm adds a second, draw-stage thread. |
+| Wall ms, GPU busy ms | Wall: real time per frame. GPU busy: the time per frame in which the GPU ran our command buffers. |
 
 ## Status of the code
 
-The direct-Metal renderer ("psm") and our command processor ("Keel") are in development, not yet released. Switches
-named on these pages may change before they are.
+The direct-Metal renderer ("psm") and our command processor ("Keel") are in development, not yet released. Behaviour
+described on these pages may change before they are.

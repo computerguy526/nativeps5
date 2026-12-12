@@ -6,7 +6,7 @@ STUB. Outline.
 
 1. Exact rewrites that measured: fast sin and cos are bit-identical to the precise forms below 2^21 on the GPUs we
    tested (exhaustive over all 2^32 inputs), and the guest instruction is defined only to about 2^11: -20 % on the
-   heaviest foliage vertex programs, real inputs, M6. On an older GPU the same identity gained only 0-4 %.
+   heaviest foliage vertex programs, real inputs, M6. On the M4 Pro an earlier, guarded form gained only 0-4 %.
 2. Vector and select reads, constant-space reads, varying linking between stages: what each did per stage.
 3. What did not reach the frame: a 60-shader tuned table (no in-game gain while the frame was bound elsewhere), loop
    budget per nest (fewer instructions, same time), threadgroup re-blocking (about 28 us a frame), occupancy hints,

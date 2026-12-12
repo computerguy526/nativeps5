@@ -39,22 +39,22 @@ stays below the device limit Metal reports on a 16 GB Mac (9,699 MiB), but it is
 
 | Change | Where | Saved | Speed |
 |---|---|---|---|
-| Texture resident trim: do not keep whole mip chains of textures that only have coarse levels resident | both paths | the largest single win: textures 7.5 GB down to 0.4-1.1 GB on direct Metal; on the Vulkan path 4 of 8 levels stopped dying at the memory limit | equal |
+| Texture resident trim: do not keep whole mip chains of textures that only have coarse levels resident | both paths | the largest single win: textures 7.5 GB down to 0.4-1.1 GB on direct Metal | equal |
 | Mip skip 2 (drop the two finest mips of large textures; virtual-texture pools excluded) | both paths | part of the above; 3 saves about 0.1 GB more and looks softer | equal |
-| One mapping per guest page for footprint purposes (alias-view trim) | Vulkan path | peak 19.7-20.6 to 16.2 GiB | equal |
-| Turn off libmalloc's large-free cache (`MallocLargeCache=0`) | Vulkan path, n=3 | 1.2-1.5 GB (large malloc 1.75 to 0.55 GB) | equal |
-| | direct Metal, n=1 | 0.26 GB | 25.4 against 25.5 ms |
-| Compress the program cache on disk | Vulkan path | read size 400 to 101 MiB, large malloc -0.3 GB | equal |
+| One mapping per guest page for footprint purposes (alias-view trim) | Vulkan path, a large open-world workload | peak 19.7-20.6 to 16.2 GiB | equal |
+| Turn off libmalloc's large-free cache (`MallocLargeCache=0`) | Vulkan path, M5 Pro, n=3 | 1.2-1.5 GB (large malloc 1.75 to 0.55 GB) | equal |
+| | direct Metal, M5 Pro, n=1 | 0.26 GB | 25.4 against 25.5 ms |
+| Compress the program cache on disk | Vulkan path, n=1 | read size 400 to 101 MiB, large malloc -0.3 GB | equal |
 | Scene resolution, a settings overlay and a GPU budget | UE title, first bring-up | 17-20 to 8.6-8.8 GB | menu faster |
 
 ## 4. What did not work
 
 | Idea | Result |
 |---|---|
-| Retire idle GPU buffers after 600 / 1,800 / 3,600 frames | no lower peak; at 600 frames 1,859 buffers (520 MiB) were retired and came back. Freed buffers leave holes in 256 MiB allocator blocks |
-| Turn off the bindless engine, raise or lower cache limits | footprint the same (14.5 GB in all arms) |
+| Retire idle GPU buffers after 600 / 1,800 / 3,600 frames (Vulkan path, one run per arm) | no lower peak; at 600 frames 1,859 buffers (520 MiB) were retired and came back. Freed buffers leave holes in 256 MiB allocator blocks |
+| Turn off the bindless engine, raise or lower cache limits (Vulkan path, M4 Pro, A-B-A) | footprint the same (14.5 GB in all arms) |
 | A "relief" mode that frees on pressure | 0 saved in 3 runs; removed |
-| Commit residency changes on a helper thread ahead of use | 24.89-24.92 ms mean in all three on/off/on runs, long frames unchanged. The long-frame commits are demand windows: the game's own first use needs them at once, so they cannot move off the frame |
+| Commit residency changes on a helper thread ahead of use (direct Metal, M6) | 24.89-24.92 ms mean in all three on/off/on runs, long frames unchanged. The long-frame commits are demand windows: the game's own first use needs them at once, so they cannot move off the frame |
 | Free render targets that were rewritten without a read | freed 0 targets in a level |
 | Zero-copy buffers on the Vulkan path | no fps or footprint gain ever measured |
 | Colour compression on the Vulkan path | no fps change, +1 GiB |
@@ -73,5 +73,6 @@ stays below the device limit Metal reports on a 16 GB Mac (9,699 MiB), but it is
 ## 6. What we would do next
 
 1. Spill cold guest pages: built, not wired. In long play it could free 2-5 GB, the only large lever left [E].
-2. Lower the idle-texture limits (an estimated 0.2-0.6 GB in long play) and measure the re-upload hitches.
+2. Lower the idle-texture limits. Measured inside one level on the 16 GB M6 it saved nothing (n=1); the estimate for
+   long play is 0.3-0.6 GB [E]. Measure it there, with the re-upload hitches.
 3. Track wired memory from the residency set on 16 GB machines as a gate, next to the footprint.

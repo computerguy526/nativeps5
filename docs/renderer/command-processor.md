@@ -6,7 +6,7 @@ executable) and record Metal directly. We measured what that could win. The answ
 ## 1. What the command threads do
 
 Sampled CPU time on the two command threads (the recorder and the draw-stage thread), direct-Metal path, M5 Pro,
-ms of CPU a frame [M]:
+one 5 s sample per workload, ms of CPU a frame [M]:
 
 | Class | What | Platformer (4,900 draws) | UE5 (700 dispatches) | 4K (10,100 draws) |
 |---|---|---|---|---|
@@ -70,7 +70,7 @@ cent on the third.
 | Argument buffers, bindless heap, pre-baked passes | binding calls | about 0 | medium (new shader text = cold caches) | no |
 | Parallel render encoders | (c) on more cores | 0: the critical thread is translation, not encoding | medium | no |
 | Prepare draws ahead on spare cores, validate at commit | most of (b) | recorder CPU -8 to -10 ms [E]; wall 0-1 today, 5-6 on a GPU 1.5x faster | medium-high | yes, after the census |
-| Shorten the CPU-read stall | the waits | wall -0.5 to -2.5 [E] | see [cpu-reads.md](cpu-reads.md) | the only lever that moves wall now |
+| Shorten the CPU-read stall | the waits | wall -0.5 to -2.5 [E], estimated before the census that ruled out its second-queue form | see [cpu-reads.md](cpu-reads.md) | the only kind of change that moves wall now |
 
 **In one paragraph.** A command processor has two jobs. Turning packets into operations is cheap, and is the only part
 a hook replaces. Keeping the order the game can observe (labels, waits, predication, CPU reads of GPU results,
@@ -95,16 +95,16 @@ the resource walk, which the levers above need.
 
 The conformance suite is a set of headless cases (349 at the time of writing), each a small synthetic command stream
 with a known answer: labels, waits, query answers, indirect buffers, DMA, predication, flips. It runs on the real
-renderer, needs no game, and finishes in about 8 minutes per configuration. It also runs in a **shadow mode**: both
+renderer, needs no game, and finishes in about 8 minutes per configuration on the M4 Pro laptop. It also runs in a **shadow mode**: both
 command processors read the same stream and their reads are compared.
 
 What it caught when we pointed it at Keel's command processor for the first time:
 
 | Run | Passed | Failed |
 |---|---|---|
-| Kyty's command processor | 349 (4 load-timing failures, which passed on a quiet machine) | 0 real |
-| Keel's command processor | 334 | 15 |
-| After two fixes | 349 | 0 |
+| Kyty's command processor | 349 | 0 (2 skipped) |
+| Keel's command processor | 334 | 15 (2 skipped) |
+| Keel's, after two fixes | 349 | 0 (2 skipped) |
 
 The two bugs:
 
@@ -119,7 +119,8 @@ suite never set the switch that selects Keel's. **Make a test say which implemen
 cannot tell. The suite now prints the command processor per case.
 
 After the fixes, Keel's command processor matched Kyty's frame time on the UE5 and 4K workloads (level), was unclear
-on the platformer (+0.75 to +1.7 ms in single runs, inside a 1.1 ms spread between identical runs), and reached
+on the platformer (+0.75 ms on an M6, +1.4 to +1.7 ms on the M5 Pro, in single runs, inside a 1.1 ms spread between
+identical runs), and reached
 gameplay on a ray-traced title before a fault at about 51 s that the Kyty command processor does not show. Open.
 
 ## 7. What we would do next

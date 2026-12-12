@@ -19,7 +19,7 @@ everything up to the writer, then go on.
 
 ## 2. The frame is one chain on the recorder thread
 
-On the direct-Metal path, M5 Pro, all three workloads show the same identity [M]:
+On the direct-Metal path, M5 Pro, one run per workload, all three workloads show the same identity [M]:
 
 | Workload | Recorder CPU ms | + its one blocking read ms | = | Wall ms |
 |---|---|---|---|---|
@@ -39,8 +39,8 @@ stall.
 | Labels written at GPU completion instead of at record time | all, direct Metal | record-time labels gave flickering shards (the game read memory the GPU had not finished) | required on a zero-copy path |
 | Commit the writer earlier ("read kick") | platformer, M6, n=1 | moved one commit by 0.15 ms and nothing else. The writer was queued behind 11 ms of other GPU work; committing earlier does not make it run earlier | closed |
 | Convert the GPU-written mesh record on the GPU, use the newest finished result (one or two frames old) | platformer, M6 | about -2 to -3 ms a frame where the read was 5-7 ms | built; see 3.1 for the freezes |
-| The read's writer chain on a second `MTLCommandQueue`, ahead of the backlog | probe: M4 Pro and M5 Pro; census: all three workloads, M5 Pro | the probe passed, the census killed it (3.2) | dead for these workloads |
-| Store forwarding: when the writer is a GPU copy of CPU data, read the source at record time | ray-traced title (ray tracing off), MetalFX on, Vulkan path, M5 Pro, n=1 per arm plus a verify run | 29.6 to about 25.5 ms a frame (-4.06 ms); one full drain per frame (7.5-8.2 ms) gone; frame now GPU-bound; verify mode: 0 differences | kept (3.3) |
+| The read's writer chain on a second `MTLCommandQueue`, ahead of the backlog (the GPU work already queued in front of it) | probe: M4 Pro and M5 Pro; census: all three workloads, M5 Pro | the probe passed, the census killed it (3.2) | dead for these workloads |
+| Store forwarding: when the writer is a GPU copy of CPU data, read the source at record time | ray-traced title (ray tracing off), MetalFX on, Vulkan path, M5 Pro, one run with the switch toggled live, plus verify runs | 29.6 to about 25.5 ms a frame (-4.06 ms); one full drain per frame (7.5-8.2 ms) gone; frame now GPU-bound; verify mode: 0 differences | kept (3.3) |
 | Signals inside a command buffer (`encodeSignalEvent` between encoders), so a label wakes at its point, not at the buffer's end | unit tests, a GPU timeline model with 3,000 random interleavings, conformance | built and tested; conformance found one real early-label bug, fixed with a test | not yet measured in a game |
 | Larger eager read-back set (Vulkan path) | platformer level, M4 Pro | fault handler 1,250-1,700 ms per second down to 8-77 | kept on that path |
 | Bound the CPU lead over the GPU to 16 ms (Vulkan path) | platformer, M4 Pro | mean -3.5 ms, p90 -6.5 ms, frames over 70 ms -55 % | kept on that path; psm bounds its lead its own way |
@@ -48,10 +48,11 @@ stall.
 ### 3.1 The GPU-written mesh record, and why it froze
 
 The platformer draws its particles with one indirect mesh draw a frame. A game kernel writes the record on the GPU.
-Reading it on the CPU costs 5.0-6.9 ms a frame on a calm level and up to 13.8 ms on a heavy one [M].
+Reading it on the CPU costs 5.0 ms a frame on a calm level on the M5 Pro, 6.9 ms on the same level on an M6, and
+13.8 ms on a heavy level on the M6 (one run each) [M].
 
 Our first "delayed record" mode (convert on the GPU, draw with a one or two frames old result) froze the GPU for about
-3 s in six runs. What the six had in common:
+3 s in six runs (M5 Pro, two workloads). What the six had in common:
 
 1. Each came 3-16 frames after the level's first delayed record, never later.
 2. The frame-done signal to the game was off in all six.
@@ -72,7 +73,7 @@ protecting.
 ### 3.2 A second queue: the probe said yes, the census said no
 
 The probe (synthetic, no game data): queue A holds about 11.5 ms of committed work; 1 ms later a tiny compute buffer
-goes to queue B [M]:
+goes to queue B. Medians of 8 repetitions [M]:
 
 | Case | B waits, M4 Pro | B waits, M5 Pro |
 |---|---|---|

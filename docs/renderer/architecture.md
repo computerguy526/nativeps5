@@ -55,15 +55,15 @@ rewrite: a rewrite would cost months, make every cache cold and buy no speed.
 
 ## 3. Why we moved from Vulkan to direct Metal
 
-In late November we estimated that a native Metal back end would save only 0.5-1.5 ms a frame, and called it too
+In late November we estimated that a native Metal back end would save only 0.5-1.5 ms a frame [E], and called it too
 early. That estimate looked only at the cost KosmicKrisp adds to shaders. It was wrong by a wide margin, because the
 real costs of the Vulkan path were elsewhere:
 
 - **Copies of guest memory.** A Vulkan buffer is not the game's memory. The game writes descriptors, constants and
   vertex data into its own pages; the Vulkan path copied and tracked them, with fences and write faults to know when.
-  Several of our largest wins on that path were removals of this cost: on a ray-traced title run with ray tracing
-  off, a fence fix took 7-8 ms a frame; on a UE5 title, reaching guest memory directly took 5.6 ms [M]. psm uses
-  guest pages in place (one Metal buffer per page range, no copy), so the whole family does not exist there.
+  Several of our largest wins on that path were removals of this cost (fence fixes, reaching guest memory directly),
+  each worth several milliseconds a frame on the workload it was found on. psm uses guest pages in place (one Metal
+  buffer per page range, no copy), so the whole family does not exist there.
 - **Sync built for a different model.** Labels, waits and CPU reads went through Vulkan semaphores and full queue
   drains. psm writes labels at GPU completion and owns its command buffers.
 - **Tiling and aliasing traffic.** The Vulkan path rebuilt aliased images and moved bytes between layouts. psm keeps
@@ -74,25 +74,31 @@ M5 Pro, one run per step [M]:
 
 | Step | Frame ms |
 |---|---|
-| Shipped Vulkan stack, same rig | 35.1 |
+| Shipped Vulkan path, same settings | 35.1 |
 | psm, first working build | 51.9 |
 | Draws recorded on a second thread | 43.5 |
 | Cheaper per-draw steps (7.0 to 4.9 us a draw); label stores no longer wait | 35.9 |
-| No CPU wait for the GPU-written mesh record | 35.5 |
+| No CPU wait for the GPU-written mesh record (see note) | 35.5 |
 | A pass continues when its own depth is sampled (125 to 85 passes) | 34.7 |
 | 5 command buffers a frame instead of 22 | 32.5 |
-| A vertex stage waits only for what it reads | 31.2 |
-| Cheaper vertex shaders (exact fast trig, vector and select reads) | 27.2 |
+| A vertex stage waits only for what it reads | 1.3 less, measured as a step of its own |
+| Cheaper vertex shaders (exact fast trig, vector and select reads), from 32.5 | 27.2 |
 | All of it, with picture fixes | **25.4 (39 fps)** |
 
-On its first evening the prototype already drew the same spot in 35.7 ms of GPU against 52.4 ms on the Vulkan path.
-The first player test described it as far more responsive. From the "no CPU wait" step on, the GPU sets the speed on
-this machine; CPU savings after that only show on a faster GPU.
+Note on the mesh step: it was measured in a form that later froze the GPU, and it now runs only in a safe form that
+keeps the CPU wait for the first 300 frames of each level ([cpu-reads.md](cpu-reads.md), section 3.1).
+
+On its first evening, on a different scene (a hub area at native 4K), the prototype's GPU time was 35.7 ms against 52.4 ms on the
+Vulkan path (M5 Pro, one run each, not yet a clean A/B) [M]. The first player test described it as far more
+responsive. From the "no CPU wait" step on, the GPU sets the speed on this machine; CPU savings after that only show
+on a faster GPU.
 
 **Lesson.** Estimate a rewrite from the whole frame (CPU threads, waits, copies, GPU), not from the part you happen
 to have a profiler for.
 
 ## 4. What bounds a frame now (direct Metal, M5 Pro)
+
+One run per workload, Keel's command processor [M]:
 
 | Workload | Wall ms | GPU busy ms | Draws / dispatches a frame | Bound by |
 |---|---|---|---|---|
@@ -100,12 +106,12 @@ to have a profiler for.
 | UE5 title, compute heavy | 22.2 | 19.6 | 211 / 700 | GPU compute; the CPU records about 10 us per dispatch |
 | 4K deferred, many draws | 34.0 | 32.1 | 10,125 / 51 | GPU and bandwidth: 3.6 GiB of render-target traffic a frame |
 
-The gap between wall and GPU busy (2-3 ms) is the most any CPU-side change can return on this machine. Where it goes:
+The gap between wall and GPU busy (1.9-3.2 ms) is the most any CPU-side change can return on this machine. Where it goes:
 [cpu-reads.md](cpu-reads.md) and [command-processor.md](command-processor.md).
 
-A second finding from the per-level census of the platformer: every level has a fixed floor of about 9-12 ms of GPU
-on an M6, even levels with almost no geometry. Geometry explains about a third of the spread between levels; the
-rest is post-processing chains, compute and many small passes. Resolution levers are small for the same reason
+A second finding from a per-level count of the platformer (38 levels, M6): every level has a fixed floor of about
+9-12 ms of GPU, even levels with almost no geometry (8.8-10.8 ms) [M]. A fit of GPU time against geometry explains
+about a third of the spread between levels [E]; the rest is post-processing chains, compute and many small passes. Resolution levers are small for the same reason
 ([upscaling.md](upscaling.md)).
 
 ## 5. What we would do next

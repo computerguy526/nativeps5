@@ -15,7 +15,8 @@ guest RDNA2 bytecode
 ```
 
 Where a cold prepare spends its time. A ray-traced title's full list: 3,810 shader permutations, 8,420 items
-(libraries plus pipelines), 71 million SPIR-V words, direct-Metal path, M4 Pro [M]:
+(libraries plus pipelines), 71 million SPIR-V words, direct-Metal path, M4 Pro, one run per stage [M]. The machine
+was busy with other jobs, so the absolute times are noisy; the split held:
 
 | Stage | Whole list | Largest kernels (515k-566k SPIR-V words) |
 |---|---|---|
@@ -28,7 +29,7 @@ Where a cold prepare spends its time. A ray-traced title's full list: 3,810 shad
 **Apple's compiler is about 92 % of the thread time. Our translation is about 2 %, SPIRV-Cross about 7 %.** Library
 plus pipeline time grows roughly linearly with size (2.9k words 22 ms, 100k words 1.4 s, 234k words 3.3 s). We found
 no super-linear step of our own. The Vulkan path told the same story earlier: translation under 1 % of a live
-compile, 681 ms mean per Metal library over 35,901 libraries [M].
+compile, 681 ms mean per Metal library over 35,901 libraries in 253 runs [M].
 
 **Lesson.** Do not optimise your translator for prepare time until you have split the time by stage. Ours was never
 the cost.
@@ -40,14 +41,14 @@ Same list, M6 (12 cores, Metal reports 6 concurrent compiles), one run per arm [
 | Change | Wall | Verdict |
 |---|---|---|
 | Baseline, 9 threads | 159.0 s | |
-| Call the ray-tracing node test instead of inlining it 13 times in each giant kernel | 146.4 s (-8 %) | kept, for the one title that has such kernels; kernel thread time 352 to 285 s. It changes GPU code, so it needs a GPU A/B before it goes on anywhere the kernels run |
+| Call the ray-tracing node test instead of inlining it 13 times in each giant kernel | 146.4 s (-8 %) | kept for the title whose game never dispatches those kernels; kernel thread time 352 to 285 s. It changes GPU code, so it needs a GPU A/B before it goes on for a title that runs them |
 | 18 threads instead of 9 | 158.5 s (0 %) | no gain: thread time doubles, the compiler service is saturated |
 | Metal 4 `MTL4Compiler`, 4 compiler objects round robin | 163.0 s (+2.5 %, noise) | no gain: they share one service queue |
 | `optimizationLevel = Size` | 9.9 s vs 9.6 s on one giant library | no gain |
 | Deduplicate identical SPIR-V | 132 of 3,810 identical (3.5 %) | not worth it |
 | Second start, same app and cache folder | **1.53 s** (cold 160.6 s) | Metal's own per-app cache survives relaunch. A second platformer list: 1.68 s against 128.7 s cold |
 
-**Thread count.** A fixed rule failed both ways:
+**Thread count.** A fixed rule failed both ways (one run each):
 
 | Machine | Threads | Cold wall |
 |---|---|---|
@@ -57,9 +58,9 @@ Same list, M6 (12 cores, Metal reports 6 concurrent compiles), one run per arm [
 | | 11 (80 % of cores) | 128.6 s (+19 %) |
 
 So we start at `max(80 % of cores, Metal's concurrency)` and hill-climb one thread at a time on items per second,
-then store the learned count per machine model, core count, Metal concurrency and OS major version. On the M6 the
-adaptive run finished in 131.7 s (start 9, final 10) against 129.7 s fixed at 9: within run noise, and it never needs
-a per-machine table.
+then store the learned count per machine model, core count, Metal concurrency and OS major version. On a second M6,
+with a smaller list, the adaptive run finished in 131.7 s (start 9, final 10) against 129.7 s fixed at 9 (one run
+each): within run noise, and it never needs a per-machine table.
 
 ## 3. Warm caches and what invalidates them
 
@@ -100,14 +101,15 @@ Hard-won points:
   executable; the rest come from the engine's shader library. A list keyed by executable offset cannot name them. That warm list is built from the
   engine's shader library instead.
 - **A package start needs the list's data files as real files.** A title started from its package read the list's
-  data through stubs and matched 2 of 3,207 shaders. The fix copies the data files out once.
+  data through placeholders, matched almost none of its shaders and compiled while playing. The fix copies the data
+  files out once.
 
 ## 5. What did not work
 
 | Idea | Result |
 |---|---|
 | Translate and library-compile a level's shaders at level open, so the first draw pays only the pipeline | No. Translation is under 1 % of the cost, and on the Vulkan path the vertex layout and target formats are baked into the shader text, so there is no library without full pipeline state |
-| Read the game's own pipeline records at level open | There are none to read. The game registers vertex and pixel pairs ahead (complete about 9 s before the first draw), but render state is derived per draw |
+| Read the game's own pipeline records at level open | There are none to read. The game registers vertex and pixel shader pairs seconds ahead of their first draw, but render state is derived per draw |
 | More compile threads than the compiler service runs | No gain on any machine (see above) |
 | Async compile with completion handlers | Not built: 18 blocking threads are its upper bound and gave nothing |
 | A progressive save of our program cache during prepare | No effect: list programs do not read it, and translation is 2 % of the time |
