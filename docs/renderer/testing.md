@@ -1,8 +1,7 @@
 # How we measure: A/B method, gates, conformance, review
 
 DRAFT. Most of our wrong conclusions came from valid arithmetic on an invalid run. This page is the method we
-converged on. The pre-run checklist and the profiling tools are in [../reference/profiling.md](../reference/profiling.md);
-the PR evidence format is in [../agents/evidence.md](../agents/evidence.md).
+converged on. The PR evidence format is in [../agents/evidence.md](../agents/evidence.md).
 
 ## 1. The rules, and the incident behind each
 

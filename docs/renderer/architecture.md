@@ -1,7 +1,7 @@
 # Architecture: from PS5 command buffers to the Apple GPU
 
 DRAFT. This page is the map. The topic pages hold the measurements. The layers below the GPU back end
-(static recompilation, the guest/host memory seam) are in [../reference/architecture.md](../reference/architecture.md).
+(static recompilation, the guest/host memory seam) are only touched where they matter for rendering.
 
 ## 1. The picture
 

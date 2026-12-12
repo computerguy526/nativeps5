@@ -1,8 +1,8 @@
 # Shader preparation: lists, caches, compile threads
 
 DRAFT. How a guest shader becomes a Metal pipeline, where a cold prepare spends its time, and how we make sure
-nothing compiles while the player plays. The shader chain itself is described in
-[../reference/shaders.md](../reference/shaders.md); this page is about the cost of running it.
+nothing compiles while the player plays. This page is about the cost of
+running the shader chain, not its internals.
 
 ## 1. The chain and its cost
 
@@ -82,7 +82,7 @@ a per-machine table.
 
 ## 4. Pipeline lists: zero compiles while playing
 
-A shader list (`games/<title id>/pipelines.kyplst`, format in [../../games/README.md](../../games/README.md)) names
+A shader list (`pipelines.kyplst`, one per game profile) names
 shaders by offset and hash in the player's own executable, plus permutation keys and pipeline state. It holds no
 code. `nps5 cache prepare` builds everything in it before the first start.
 
@@ -97,8 +97,8 @@ Hard-won points:
   kernels at an alignment) while commands are recorded. A never-submitted command buffer at start-up reaches them.
   Lazily created renderer pipelines (a colour-to-depth copy) needed the same.
 - **UE5 shaders are not in the executable.** Only about 40 of about 1,000 shader codes of a UE5 title sit in the
-  executable; the rest come from the engine's shader library. A list keyed by executable offset cannot name them. See
-  [../ue5-warmlist.md](../ue5-warmlist.md) for how that warm list is built instead.
+  executable; the rest come from the engine's shader library. A list keyed by executable offset cannot name them. That warm list is built from the
+  engine's shader library instead.
 - **A package start needs the list's data files as real files.** A title started from its package read the list's
   data through stubs and matched 2 of 3,207 shaders. The fix copies the data files out once.
 

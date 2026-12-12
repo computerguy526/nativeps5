@@ -1,6 +1,6 @@
 # Frame pacing and game speed: stub
 
-STUB. Outline. Existing reference: [../reference/frame-rate.md](../reference/frame-rate.md).
+STUB. Outline.
 
 ## Outline
 

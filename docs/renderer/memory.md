@@ -1,8 +1,8 @@
 # Memory: the 16 GB goal
 
 DRAFT. The aim is to run our heaviest supported workload on a 16 GB Mac. This page says what fills the footprint,
-which knobs moved it and which did not. The mechanisms behind the first wins (whole mip chains at level load, double
-counting through alias mappings, mip skip, the self limit) are in [../reference/memory.md](../reference/memory.md).
+which knobs moved it and which did not. The first wins came from three mechanisms: whole mip chains committed at level load, pages
+counted once per mapping, and mip skip.
 
 ## 1. On a real 16 GB machine
 

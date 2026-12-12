@@ -1,7 +1,7 @@
 # Working with many coding agents: stub
 
 STUB. Outline. The measurement rules are in [testing.md](testing.md); the repository rules in
-[../../AGENTS.md](../../AGENTS.md) and [../agents/README.md](../agents/README.md).
+[../agents/README.md](../agents/README.md).
 
 ## Outline
 

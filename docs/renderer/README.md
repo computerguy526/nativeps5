@@ -25,7 +25,6 @@ spend a week on an idea that sounds obvious.
 | [workloads.md](workloads.md) | stub | per engine or workload pattern: UE5 compute-heavy, a deferred platformer, a 4K many-draw title, a ray-traced title |
 | [metal4.md](metal4.md) | stub | Metal 4: what it offers this kind of renderer and what we tried |
 | [process.md](process.md) | stub | working with many coding agents: briefs, review, escalation, hand-offs |
-| [side-notes-wiiu.md](side-notes-wiiu.md) | stub | lessons from a Wii U static recompiler that carried over |
 
 ## How to read the numbers
 
@@ -35,16 +34,12 @@ spend a week on an idea that sounds obvious.
 - **n.** The number of runs per arm. One run per arm is a hint, not a result. We say so each time.
 - **Marks.** [M] measured, [E] estimated from measured numbers, [G] a guess. An estimate is never quoted as a win.
 - **Workloads, not titles.** Numbers are attributed to a workload pattern and a machine, for example "a deferred
-  platformer, about 4,900 draws a frame, 720p scene with MetalFX to 2432x1368, M5 Pro". Per-title facts live in
-  the game notes under [games/](../../games/README.md).
+  platformer, about 4,900 draws a frame, 720p scene with MetalFX to 2432x1368, M5 Pro". Per-title facts are kept out of
+  these pages.
 - **Frame time without game speed is not a result.** A title can draw at a steady rate while its simulation runs at
   half speed. See [testing.md](testing.md).
 
-## Where else to look
+## Status of the code
 
-- [../reference/](../reference/README.md): the subsystem reference (shaders, memory, frame rate, profiling). These
-  pages link to it instead of repeating it.
-- [../learnings.md](../learnings.md): one dated row per measured idea, win or loss.
-- [../playbook.md](../playbook.md): the row-by-row history of the first bring-up.
-- A switch named on these pages that is missing from [../env_switches.tsv](../env_switches.tsv) lives on a branch
-  that is not integrated yet. Most `NPS5_PSM_*` and `KEEL_*` switches are in that state.
+The direct-Metal renderer ("psm") and our command processor ("Keel") are in development, not yet released. Switches
+named on these pages may change before they are.

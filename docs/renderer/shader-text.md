@@ -1,6 +1,6 @@
 # Making translated shaders faster: stub
 
-STUB. Outline. Existing reference: [../reference/shaders.md](../reference/shaders.md).
+STUB. Outline.
 
 ## Outline
 

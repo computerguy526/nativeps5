@@ -1,8 +1,8 @@
 # MetalFX, render scale and what scales with resolution
 
 DRAFT. Lowering the scene resolution and upscaling with MetalFX is the first lever everyone reaches for. It helped
-less than expected on most workloads, for one reason: much of a frame does not scale with resolution. The game's own
-dynamic resolution and its GPU clock are covered in [../reference/frame-rate.md](../reference/frame-rate.md).
+less than expected on most workloads, for one reason: much of a frame does not scale with resolution. One related trap: a game that
+sizes its own dynamic resolution from a GPU clock must be given honest GPU completion times, or it picks the wrong size.
 
 ## 1. Where MetalFX sits
 
