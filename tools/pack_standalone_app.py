@@ -101,6 +101,7 @@ RESOURCE_KEYS = {"KYTY_FAST_MATH_DENY": "fast-math-deny.txt", "KYTY_PIPELINE_LIS
                  "KYTY_FOLIAGE_FILE": "foliage.tsv", "NPS5_PKGFSD": "nps5-pkgfsd"}
 # The level fixes `nps5 run` composes (scripts/nps5lib/scenery.py): one folder of patched level files made from the player's own
 # dump. It is copied (links followed) into the player's own local .app, Contents/Resources/overlay; never into a repo or release.
+LISTS_DIR = "lists"
 OVERLAY_KEY = "NPS5_OVERLAY_DIR"
 OVERLAY_NAME = "overlay"
 # Resources that are programs: signed on their own (a bundle signature does not cover loose executables).
@@ -136,8 +137,17 @@ def kyty_fingerprint(lib: str) -> str:
     return h.hexdigest()[:12]
 
 
+class ListMissing(SystemExit):
+    """A per-title list/data file the composed environment names is not there: the app would start without it (and compile live)."""
+
+
+def under(path: str, folder: str) -> bool:
+    """path is inside one of the folders (a ':'-separated list)."""
+    return any(os.path.abspath(path).startswith(os.path.abspath(f).rstrip("/") + "/") for f in folder.split(":") if f)
+
+
 def rewrite_env(
-    env: dict[str, str], fingerprint: str = ""
+    env: dict[str, str], fingerprint: str = "", games_dir: str = ""
 ) -> tuple[dict[str, str], list[tuple[str, str]], list[tuple[str, str]]]:
     """The environment for launch.env, the cache files to seed [(source, name)] and the support files for
     Resources [(source, name)]. Raises SystemExit naming every variable that keeps an absolute path."""
@@ -161,6 +171,14 @@ def rewrite_env(
         elif key in RESOURCE_KEYS and os.path.isfile(value):
             resources.append((value, RESOURCE_KEYS[key]))
             out[key] = "${CONTENTS}/Resources/" + RESOURCE_KEYS[key]
+        elif key in RESOURCE_KEYS and value and absolute_path(value):
+            raise ListMissing(f"the shader list ({key}={value}) is not in the app: the file is missing, so the app would compile shaders while you play")
+        elif games_dir and key not in ABSOLUTE_ALLOWED and under(value, games_dir):
+            # any other per-title list/data file of games/<id>/ (keys and lists only, no game content)
+            if not os.path.isfile(value):
+                raise ListMissing(f"the shader list ({key}={value}) is not in the app: the file is missing, so the app would compile shaders while you play")
+            resources.append((value, LISTS_DIR + "/" + os.path.basename(value)))
+            out[key] = "${CONTENTS}/Resources/" + LISTS_DIR + "/" + os.path.basename(value)
         elif key in CACHE_KEYS and value:
             name = seed + os.path.basename(value.rstrip("/"))
             caches.append((value, name))
@@ -484,9 +502,13 @@ def portable_game_words(env: dict[str, str], game: str, title_id: str) -> None:
     ${SUPPORT}/game/<package name>/app0 (made again from the package when missing); the hook starts when the package (or the dump
     folder) or that folder is missing. The stored package path stays as the first guess."""
     env["NPS5_LAUNCH_HOOK"] = "${CONTENTS}/Resources/" + HOOK_NAME
+    old_app0 = env.get("NPS5_APP0_DIR", "")
     if os.path.isfile(game):
         app0 = "${SUPPORT}/game/" + game_stem(game) + "/app0"
         env["NPS5_APP0_DIR"] = app0
+        exe = env.get("KYTY_PIPELINE_LIST_EXE", "")
+        if exe and old_app0 and exe.startswith(old_app0.rstrip("/") + "/"):     # the list's executable: the stub folder of this app, not the scratch one
+            env["KYTY_PIPELINE_LIST_EXE"] = app0 + exe[len(old_app0.rstrip("/")):]
         env["NPS5_HOOK_NEED"] = os.path.abspath(game) + ":" + app0 + "/eboot.bin"
     else:
         env["NPS5_APP0_DIR"] = os.path.abspath(game)
@@ -572,7 +594,10 @@ def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: 
         raise Refusal("not_prepared", msg)
     warnings: list[str] = []
     try:
-        env, caches, resources = rewrite_env(plan.env, kyty_fingerprint(kyty_lib))
+        games_dir = ":".join([os.path.join(REPO, "games")] + ([os.path.join(environ["NPS5_ROOT"], "games")] if environ.get("NPS5_ROOT") else []))
+        env, caches, resources = rewrite_env(plan.env, kyty_fingerprint(kyty_lib), games_dir)
+    except ListMissing as e:
+        raise Refusal("not_prepared", str(e))
     except SystemExit as e:
         raise Refusal("not_built", str(e))
     viewer = ""
@@ -635,6 +660,7 @@ def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: 
         if os.path.isdir(src):
             copy_overlay(src, os.path.join(res, name))
             continue
+        os.makedirs(os.path.dirname(os.path.join(res, name)), exist_ok=True)
         shutil.copy2(src, os.path.join(res, name))
         if name in EXECUTABLE_RESOURCES:
             _run(["codesign", "--force", "--sign", "-", "--timestamp=none", os.path.join(res, name)], quiet)

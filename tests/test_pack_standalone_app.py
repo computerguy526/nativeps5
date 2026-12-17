@@ -123,6 +123,32 @@ class Rewrite(unittest.TestCase):
         with self.assertRaises(SystemExit):
             P.rewrite_env(self.env(KYTY_PIPELINE_LIST="/srv/user/missing.kyplst"))
 
+    def test_title_list_files_are_copied_and_rewritten(self):
+        games = os.path.join(self.tmp.name, "games", "PPSA00000")
+        os.makedirs(games)
+        lst = os.path.join(games, "pipelines.metal.kyplst")
+        self.write(lst)
+        out, _, res = P.rewrite_env(self.env(NPS5_PSM_LISTS_FILE=lst), "", os.path.join(self.tmp.name, "games"))
+        self.assertEqual(out["NPS5_PSM_LISTS_FILE"], "${CONTENTS}/Resources/lists/pipelines.metal.kyplst")
+        self.assertIn((lst, "lists/pipelines.metal.kyplst"), res)
+
+    def test_a_missing_title_list_is_refused_as_not_prepared_text(self):
+        games = os.path.join(self.tmp.name, "games")
+        gone = os.path.join(games, "PPSA00000", "gone.kyplst")
+        with self.assertRaises(P.ListMissing) as cm:
+            P.rewrite_env(self.env(NPS5_PSM_LISTS_FILE=gone), "", games)
+        self.assertIn("the shader list", str(cm.exception))
+        self.assertIn("is not in the app", str(cm.exception))
+        with self.assertRaises(P.ListMissing):
+            P.rewrite_env(self.env(KYTY_PIPELINE_LIST="/srv/user/missing.kyplst"))
+
+    def test_list_executable_follows_the_stub_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            pkg = os.path.join(d, "EP9000-PPSA00000_00-0000000000000000.pkg"); open(pkg, "wb").write(b"x")
+            env = {"NPS5_APP0_DIR": "/srv/scratch/game/x/app0", "KYTY_PIPELINE_LIST_EXE": "/srv/scratch/game/x/app0/eboot.bin"}
+            P.portable_game_words(env, pkg, "PPSA00000")
+            self.assertEqual(env["KYTY_PIPELINE_LIST_EXE"], "${SUPPORT}/game/EP9000-PPSA00000_00-0000000000000000/app0/eboot.bin")
+
     def test_seed_folder_is_keyed_on_the_kyty_fingerprint(self):
         out, caches, _ = P.rewrite_env(self.env(), "0123456789ab")
         self.assertEqual(out["KYTY_PROGRAM_CACHE_PATH"], "${SUPPORT}/kyty-cache/0123456789ab/PPSA00000.programs.bin")
