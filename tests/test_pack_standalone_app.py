@@ -155,6 +155,111 @@ class BundleCheck(unittest.TestCase):
         self.assertIn("is missing", P.bundle_problems(self.app, self.env, "")[0])
 
 
+class KeelRuntime(unittest.TestCase):
+    """v2.0: the Keel library on the Metal renderer; the game as a package (read by nps5-pkgfsd); the psm cache seeded."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        t = self.tmp.name
+        self.psm = os.path.join(t, "cache", "PPSA00000", "metal")
+        os.makedirs(os.path.join(self.psm, "guard"))
+        for f in ("psm.premap", "psm.programs.bin"):
+            open(os.path.join(self.psm, f), "w").write("x")
+        self.helper = os.path.join(t, "nps5-pkgfsd"); open(self.helper, "w").write("x")
+        self.fol = os.path.join(t, "foliage.tsv"); open(self.fol, "w").write("x")
+        self.pkg = "/srv/user/ps5/PPSA00000/EP9000-PPSA00000_00-0000000000000000.pkg"
+
+    def env(self):
+        return {"NPS5_PSM_CACHE_DIR": self.psm, "NPS5_PSM_GUARD_DIR": self.psm + "/guard", "NPS5_PSM_PREMAP": self.psm + "/psm.premap",
+                "NPS5_PKG": self.pkg, "NPS5_PKGFSD": self.helper, "NPS5_PKG_CACHE_DIR": "/srv/user/scratch/game/x/pkgidx",
+                "NPS5_APP0_DIR": "/srv/user/scratch/game/x/app0", "KYTY_FOLIAGE_FILE": self.fol,
+                "NPS5_EXIT_REASON": "/srv/user/scratch/runs/x/exit-reason.txt", "KEEL_PAD": "1", "KYTY_FPS_LIMIT_MILLI": "60"}
+
+    def test_psm_cache_is_seeded_under_the_fingerprint(self):
+        out, caches, _ = P.rewrite_env(self.env(), "0123456789ab")
+        self.assertEqual(out["NPS5_PSM_CACHE_DIR"], "${SUPPORT}/kyty-cache/0123456789ab/metal")
+        self.assertEqual(out["NPS5_PSM_GUARD_DIR"], "${SUPPORT}/kyty-cache/0123456789ab/metal/guard")
+        self.assertEqual(out["NPS5_PSM_PREMAP"], "${SUPPORT}/kyty-cache/0123456789ab/metal/psm.premap")
+        self.assertEqual(caches, [(self.psm, "0123456789ab/metal")])       # one clone: guard and premap are inside it
+
+    def test_package_helper_and_index(self):
+        out, _, resources = P.rewrite_env(self.env(), "0123456789ab")
+        self.assertEqual(out["NPS5_PKGFSD"], "${CONTENTS}/Resources/nps5-pkgfsd")
+        self.assertIn((self.helper, "nps5-pkgfsd"), resources)
+        self.assertIn("nps5-pkgfsd", P.EXECUTABLE_RESOURCES)
+        self.assertEqual(out["NPS5_PKG_CACHE_DIR"], "${SUPPORT}/pkgidx")
+        self.assertEqual(out["NPS5_PKG"], self.pkg)                       # the package stays where it is
+        self.assertEqual(out["KYTY_FOLIAGE_FILE"], "${CONTENTS}/Resources/foliage.tsv")
+        self.assertEqual(out["NPS5_EXIT_REASON"], "${SUPPORT}/runs/exit-reason.txt")
+        self.assertEqual((out["KEEL_PAD"], out["KYTY_FPS_LIMIT_MILLI"]), ("1", "60"))
+
+    def test_nothing_of_the_machine_remains(self):
+        out, _, _ = P.rewrite_env(self.env(), "0123456789ab")
+        for k, v in out.items():
+            if k not in P.ABSOLUTE_ALLOWED and k not in P.LATE_KEYS:
+                self.assertEqual(P.absolute_path(v), "", (k, v))
+
+    def test_the_package_line_goes_to_launch_env_after_the_build(self):
+        out, _, _ = P.rewrite_env(self.env(), "0123456789ab")
+        early, late = P.launch_env_text(out), P.launch_env_text(out, late=True)
+        self.assertNotIn("NPS5_PKG=", early)                              # ps5recomp refuses an absolute path for it
+        self.assertIn("NPS5_PKGFSD=${CONTENTS}/Resources/nps5-pkgfsd", early)
+        self.assertEqual(late.splitlines()[1:], ["NPS5_PKG=" + self.pkg])
+
+    def test_title_id(self):
+        self.assertEqual(P.title_of(self.pkg, "PPSA11111"), "PPSA11111")
+        pkg = os.path.join(self.tmp.name, "EP9000-PPSA00007_00-0000000000000000.pkg"); open(pkg, "w").write("x")
+        self.assertEqual(P.title_of(pkg), "PPSA00007")
+        anon = os.path.join(self.tmp.name, "game.pkg"); open(anon, "w").write("x")
+        with self.assertRaises(SystemExit):
+            P.title_of(anon)
+        with self.assertRaises(SystemExit):
+            P.title_of(anon, "nonsense")
+        dump = os.path.join(self.tmp.name, "dump"); os.makedirs(os.path.join(dump, "sce_sys"))
+        with self.assertRaises(SystemExit):
+            P.title_of(dump)
+        open(os.path.join(dump, "sce_sys", "param.json"), "w").write('{"titleId": "PPSA00009"}')
+        self.assertEqual(P.title_of(dump), "PPSA00009")
+
+    def test_runtime_problems(self):
+        keel = os.path.join(self.tmp.name, "keel_gpu.dylib"); open(keel, "w").write("x")
+        kyty = os.path.join(self.tmp.name, "kyty_gpu.dylib"); open(kyty, "w").write("x")
+        self.assertEqual(P.runtime_problems("keel", "kyty", keel, {"NPS5_RENDERER": "metal"}), [])
+        self.assertEqual(P.runtime_problems("kyty", "kyty", kyty, {}), [])
+        self.assertTrue(P.runtime_problems("keel", "kyty", kyty, {}))      # no Keel library found: the plan fell back to Kyty
+        self.assertTrue(P.runtime_problems("keel", "kyty", "", {}))
+        self.assertTrue(P.runtime_problems("keel", "anyps5", keel, {}))
+        self.assertTrue(P.runtime_problems("keel", "kyty", keel, {"NPS5_RENDERER": "vulkan"}))
+
+    def test_package_problems(self):
+        pkg = os.path.join(self.tmp.name, "a.pkg"); open(pkg, "w").write("x")
+        ok = {"NPS5_PKG": pkg, "NPS5_PKGFSD": self.helper}
+        self.assertEqual(P.pkg_problems(pkg, ok), [])
+        self.assertEqual(P.pkg_problems(self.tmp.name, {}), [])           # a folder: nothing to check
+        self.assertTrue(P.pkg_problems(pkg, {"NPS5_PKG": "/srv/other.pkg", "NPS5_PKGFSD": self.helper}))
+        self.assertTrue(P.pkg_problems(pkg, {"NPS5_PKG": pkg}))
+
+    def test_the_app_is_sealed_again_before_it_is_signed(self):
+        cmd = P.seal_command("/x/T.app", self.pkg)
+        self.assertEqual(cmd[1:], ["verify-app", "/x/T.app", "--seal", "--game", self.pkg, "--no-sign"])
+        with open(os.path.join(REPO, "tools", "pack_standalone_app.py")) as f:
+            src = f.read()
+        self.assertLess(src.index("seal_command(app, game)"), src.index('["codesign", "--force", "--sign", "-", "--timestamp=none", app]'))
+        self.assertLess(src.index('f.write("\\n".join(late)'), src.index("seal_command(app, game)"))
+
+    def test_launcher_line_cap(self):
+        self.assertEqual(P.launcher_line_cap("char lines[256][1536]; int nl = 0;"), 256)
+        self.assertEqual(P.launcher_line_cap("char lines[512][1536];"), 512)
+        self.assertEqual(P.launcher_line_cap("nothing"), 256)
+        text = "# c\n" + "".join(f"K{i}=1\n" for i in range(257))
+        self.assertIn("257 lines", P.line_cap_problem(text, 256))
+        self.assertEqual(P.line_cap_problem(text, 512), "")
+        self.assertEqual(P.line_cap_problem("# c\n" + "".join(f"K{i}=1\n" for i in range(256)), 256), "")
+
+    def test_support_folder_is_where_a_double_click_looks(self):
+        self.assertTrue(P.support_dir("PPSA00000").endswith("/Library/Application Support/nativeps5/PPSA00000"))
+        self.assertEqual(P.support_dir("PPSA00000", "/x/y"), "/x/y")
+
+
 class NoWayToMoveOrEmbedTheDump(unittest.TestCase):
     def test_options(self):
         out = subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools", "pack_standalone_app.py"), "--help"],
