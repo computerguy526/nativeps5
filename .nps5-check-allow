@@ -1,2 +1,6 @@
 # SPIR-V built from the GLSL next to it (scalar4.comp, vec4.comp) with glslangValidator; not from a title.
 tools/xray/tests/fixtures/*.spv
+# README images (USER-approved 2026-12-17): one gameplay frame, the launcher library (box art from the player's own files) and a comparison grid frame; pictures only, no game code or data.
+docs/images/hero-astro.jpg
+docs/images/launcher-library.jpg
+docs/images/v20-vs-v152-grid.jpg
