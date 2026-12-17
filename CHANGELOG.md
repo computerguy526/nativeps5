@@ -5,6 +5,17 @@ pinned commits are in [components.lock](components.lock).
 
 ## v2.0 (2026-12-17)
 
+### TL;DR
+
+- **Runs on 16 GB Macs.** ASTRO BOT plays its first level at 48.8 fps average (1 % low 32.4) on a 16 GB M6; v1.5.2 did not fit in 16 GB at all. Other games are not tested on 16 GB yet.
+- **About 30 % faster, with much steadier frames.** Same ASTRO BOT route, no recording: average fps up 38 % on an M4 Pro (33.3 → 46.1) and 21 % on an M5 Pro (43.7 → 52.8); 1 % lows up 50 % on the M5 Pro (23.9 → 35.9) and nearly 3× on the M4 Pro (9.5 → 28.0).
+- **Native Metal renderer.** Every game draws through Metal directly; the Vulkan and KosmicKrisp layers are gone.
+- **New Mac-native runtime with its own command processor (Keel)**, built for Apple silicon in place of the old emulator back end.
+- **New, faster Mac-native controller code.** Pad, motion and touch are passed on the moment they happen: typical input delay 8.3 → 4.8 ms, worst-case (p99) 23.7 → 16.1 ms.
+- **No shader stutter in play.** Shaders are prepared once, before you play, behind a progress card; our release gates saw zero shader compiles during play.
+- **New companion app: [nps5launcher](https://github.com/computerguy526/nps5launcher).** A cover library for your games, with a "Check my Mac" button that tells you what is missing.
+- **Friendlier when things go wrong:** a game that stops responding says so and saves a report, and a moved or copied `.pkg` is still recognised.
+
 **Update note: build everything again.** All four repositories move to `v2.0` together ([components.lock](components.lock)): run `scripts/fetch-components.sh` in a fresh workspace (or check out the lock's commits), `scripts/build.sh all` (it now also builds the Keel library, `../kyty/build-keel/keel_gpu.dylib`), then `nps5 build` and `nps5 cache prepare <title>` for every title.
 - **One renderer: Metal, on the Keel runtime.** Every supported title draws through Metal directly, without Vulkan and KosmicKrisp in between ([docs/renderers.md](docs/renderers.md)), and starts on the Keel runtime when `keel_gpu.dylib` is found ([docs/runtime-keel.md](docs/runtime-keel.md)); `--renderer vulkan` stops with "the Vulkan renderer is not in this build". `nps5 run <id> --dry-run` names the renderer and runtime a start will use.
 - **Shaders are prepared once, before play.** The first start of a title (and `nps5 cache prepare <title>`) builds its shader list behind a "PREPARING SHADERS" card with a progress bar; the freeze watcher no longer reports "not responding" while that card is up. In the v2.0 release gate every one of the seven titles compiled 0 shaders and 0 pipelines while playing after its prepare, from a fresh home (one route per title, M5 Pro; Cronos gets to its main menu only).
