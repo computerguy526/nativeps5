@@ -3,7 +3,7 @@
 Changes across the four repositories (this one, `nativeps5-recomp`, `nativeps5-kyty`, `nativeps5-anyps5`); the
 pinned commits are in [components.lock](components.lock).
 
-## v2.0.0 (unreleased)
+## v2.0 (2026-12-17)
 
 **Update note: build everything again.** All four repositories move to `v2.0` together ([components.lock](components.lock)): run `scripts/fetch-components.sh` in a fresh workspace (or check out the lock's commits), `scripts/build.sh all` (it now also builds the Keel library, `../kyty/build-keel/keel_gpu.dylib`), then `nps5 build` and `nps5 cache prepare <title>` for every title.
 - **One renderer: Metal, on the Keel runtime.** Every supported title draws through Metal directly, without Vulkan and KosmicKrisp in between ([docs/renderers.md](docs/renderers.md)), and starts on the Keel runtime when `keel_gpu.dylib` is found ([docs/runtime-keel.md](docs/runtime-keel.md)); `--renderer vulkan` stops with "the Vulkan renderer is not in this build". `nps5 run <id> --dry-run` names the renderer and runtime a start will use.
