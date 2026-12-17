@@ -155,6 +155,26 @@ The g17 graphics floor is "distinct + tolerance" (USER decision, 2026-12-01): th
 between 53 and 57 with the same 22 distinct pairs every time, so a run passes only when every one of the 22 pairs fired
 and the uses are at least 53. A missing pair fails even with many uses. Every other floor is strict.
 
+## Optional: plants, hair and cloth at real speed below 60 fps (opt-in, off by default)
+
+Some objects (plant sway, hair, cloth, skin secondary motion) are updated with a time step capped at 1/60 s, which keeps
+them stable but makes them move slower than real time whenever the game runs below 60 fps. To run each of those updates
+as several steps of at most 1/60 s instead, add this to the environment when you start the game:
+
+```
+NPS5_PHYS_DTSUB_OBJ=all
+```
+
+`NPS5_PHYS_DTSUB_MAX` (2 to 8, default 4) limits the steps per update. The log then shows `[physsub] dtsub ...: substepped`.
+No profile sets it: it is off unless you set it.
+
+Measured (ASTRO BOT EU 01.019, 16 GB M-series Mac, Sky Garden route, one session per arm unless noted): without it the
+capped objects ran at about 0.8x real speed at 44 to 46 fps (0.59x at a forced 36 fps cap); with it the same updates run
+at real time (substepped 16384 of 16762 calls in the Sky Garden run, no change in frame rate inside the 40 to 45 fps
+run-to-run noise). A two-pose flicker check on plant clumps at forced 36 and 45 fps caps (consecutive-frame metric) found
+no flicker, same as without it. Not yet checked by a player: hair in the hero_aloy level, the drawbridge and the arrow.
+Treat it as an experiment until then.
+
 ## Known issues
 
 - Scenery keys 4-9: our runs could not press a key (no key injection in run scripts); the USER's 01.019 playtest logged no

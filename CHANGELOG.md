@@ -3,9 +3,24 @@
 Changes across the four repositories (this one, `nativeps5-recomp`, `nativeps5-kyty`, `nativeps5-anyps5`); the
 pinned commits are in [components.lock](components.lock).
 
-## Unreleased (v2.0.1)
+## v2.0.1 (2026-12-18)
+
+### TL;DR
+
+- **Make a standalone Mac app.** nps5launcher's "Make Mac app" (or `tools/pack_standalone_app.py`) packs a prepared game into one `.app` with its own runtime, shader cache and settings; see [docs/standalone-app.md](docs/standalone-app.md).
+- **ASTRO BOT: 17 more shader pipelines in the list,** so more routes start with zero shader compiles during play.
+- **The shader gate understands the Metal renderer:** `shadergate prepare` judges Metal prepares by their summary line and exit code.
+- **recomp:** the launcher's `launch.env` line limit is 1024 and the launcher runs a start hook (used by the standalone app).
+- **Optional, off by default:** real-time plant/hair/cloth motion below 60 fps for ASTRO BOT (`NPS5_PHYS_DTSUB_OBJ=all`, see [docs/astrobot-eu-01019.md](docs/astrobot-eu-01019.md)); the memory words for one title stay off.
+
+Kyty and AnyPS5 stay at v2.0; only recomp and this repository move ([components.lock](components.lock)).
+
+### Details
 
 - **ASTRO BOT shader list: 17 more pipelines.** The Metal list (`games/PPSA21567/pipelines.metal.kyplst`) gains every pipeline that 01.019 sessions on the v2.0 build drew and the list did not have (harvest of six session journals from three Macs), so those draws are built before play instead of during it. Keys only, no shader code.
+- **Standalone app (`tools/pack_standalone_app.py`).** Ships the Keel runtime, package games, the shader cache seed and the level-fixes overlay in the app, keeps a portable game place through the launcher's start hook, refuses with a reason when something is missing (a list that was not prepared reports `not_prepared`), and has `--json` and `--fingerprint` (source library hashes and profile hash without packing) for the launcher.
+- **`shadergate prepare` for the Metal renderer** (psm): the verdict comes from its summary line and exit code; the KosmicKrisp rules are unchanged.
+- **ASTRO BOT physics, opt in:** `NPS5_PHYS_DTSUB_OBJ=all` runs the capped object updates as sub-steps so they keep real time below 60 fps; no profile sets it.
 
 ## v2.0 (2026-12-17)
 
