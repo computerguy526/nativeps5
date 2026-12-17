@@ -106,6 +106,16 @@ The same step then builds the Metal renderer's library, `../kyty/build-arm64/kyt
 `build: NO METAL RENDERER` and says why, and every title runs with Vulkan. `NPS5_BUILD_METAL=0` leaves it out;
 `scripts/build.sh metal` builds only it and fails when it cannot.
 
+Then the Keel library, the GPU runtime every title starts on by default since v2.0 ([docs/runtime-keel.md](docs/runtime-keel.md)):
+
+```sh
+scripts/build.sh keel                 # -> ../kyty/build-keel/keel_gpu.dylib (found there by `nps5 run`; NPS5_KEEL_LIB names another one)
+```
+
+It needs the submodules the step above fetched (its own build folder, `build-keel/`). `scripts/build.sh all` runs it after `kyty`; where it
+does not build, `all` still goes on, says `build: NO KEEL LIBRARY`, and titles start on the Kyty runtime
+(`scripts/nps5 run <TITLE ID> --dry-run` names the runtime it will use).
+
 ## 5. AnyPS5 host libraries
 
 ```sh

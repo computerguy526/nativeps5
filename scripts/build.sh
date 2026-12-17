@@ -5,8 +5,8 @@
 #   scripts/build.sh kyty          Kyty GPU dylib (kyty_gpu.dylib), then the Metal renderer's (kyty_gpu_psm.dylib) where that builds
 #   scripts/build.sh metal         only the Metal renderer's library; an error when it does not build (NPS5_BUILD_METAL=0: kyty leaves it out)
 #   scripts/build.sh anyps5        AnyPS5 arm64 host libraries (PS5 system libraries, AGC driver, libnps5_gpu.dylib)
-#   scripts/build.sh all           recomp, kosmickrisp, kyty, anyps5
-#   scripts/build.sh keel          (keel/main only, not part of `all`) keel_gpu.dylib into build-keel/; KEEL_LTO=thin, KEEL_PGO=gen|use=<file.profdata> (off by default)
+#   scripts/build.sh all           recomp, kosmickrisp, kyty, keel, anyps5 (a Keel library that does not build is reported, the rest goes on)
+#   scripts/build.sh keel          keel_gpu.dylib (the v2.0 default runtime) into build-keel/; KEEL_LTO=thin, KEEL_PGO=gen|use=<file.profdata> (off by default)
 # Steps and their prerequisites are described in BUILDING.md; each step prints what it produced.
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/nps5-env.sh"
@@ -124,7 +124,10 @@ keel() {
 for step in "${@:-help}"; do
   case "$step" in
     recomp|kosmickrisp|anyps5|kyty|metal|keel) "$step" ;;
-    all) recomp; kosmickrisp; kyty; anyps5 ;;
+    all) recomp; kosmickrisp; kyty
+         # the v2.0 default runtime (docs/runtime-keel.md); without it titles start on the Kyty runtime, so a failure is said, not fatal
+         ( keel ) || echo "build: NO KEEL LIBRARY: scripts/build.sh keel failed (see above). Titles start on the Kyty runtime until it builds." >&2
+         anyps5 ;;
     *) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
   esac
 done

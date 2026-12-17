@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""scripts/build.sh keel with stub tools: own build folder, ThinLTO / PGO only when asked, refusals, `all` leaves it out. Nothing is compiled."""
+"""scripts/build.sh keel with stub tools: own build folder, ThinLTO / PGO only when asked, refusals, `all` builds it (a failure is reported, not fatal). Nothing is compiled."""
 import os, shutil, subprocess, sys, tempfile, unittest
 sys.dont_write_bytecode = True
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -60,9 +60,34 @@ class T(unittest.TestCase):
         r = self.run_(NOLIB="1"); self.assertEqual(r.returncode, 1); self.assertIn("was not produced", r.stderr)
         r = self.run_(STUB_MINOS="27.0"); self.assertNotEqual(r.returncode, 0); self.assertIn("newer than", r.stderr)
 
-    def test_all_does_not_build_keel(self):
+    def _all(self, **env):
+        """`all` with every other step stubbed out (recomp/kosmickrisp/kyty/anyps5 replaced by echo lines): only the keel part is real."""
         src = open(os.path.join(ROOT, "scripts", "build.sh")).read()
-        self.assertIn("all) recomp; kosmickrisp; kyty; anyps5 ;;", src)
+        stub = "\n".join("%s() { echo step-%s; }" % (n, n) for n in ("recomp", "kosmickrisp", "kyty", "anyps5"))
+        src = src.replace("\nfor step in ", "\n" + stub + "\nfor step in ", 1)
+        p = os.path.join(self.d, "build_all.sh"); self.w("build_all.sh", src, 0o755)
+        os.makedirs(os.path.join(self.d, "scripts"), exist_ok=True)
+        for n in ("nps5-env.sh", "check-minos.sh"):
+            shutil.copy(os.path.join(ROOT, "scripts", n), os.path.join(self.d, "scripts", n))
+        shutil.copy(p, os.path.join(self.d, "scripts", "build.sh"))
+        open(self.log, "w").close()
+        e = {"PATH": os.path.join(self.d, "bin") + ":/usr/bin:/bin:/usr/sbin:/sbin", "HOME": self.d, "NPS5_CONF": os.path.join(self.d, "none"), "NPS5_ROOT": self.d,
+             "NPS5_KYTY_DIR": os.path.join(self.d, "kyty"), "NPS5_BREW_PREFIX": os.path.join(self.d, "brew"), "NPS5_BUILD_JOBS": "2", "NPS5_SELF_MEM_LIMIT_MB": "1000", "LOG": self.log}
+        e.update(env)
+        return subprocess.run(["bash", os.path.join(self.d, "scripts", "build.sh"), "all"], capture_output=True, text=True, env=e)
+
+    def test_all_builds_keel_between_kyty_and_anyps5(self):
+        r = self._all(); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(os.path.isfile(os.path.join(self.d, "kyty", "build-keel", "keel_gpu.dylib")))
+        out = r.stdout.splitlines(); self.assertEqual([l for l in out if l.startswith("step-")], ["step-recomp", "step-kosmickrisp", "step-kyty", "step-anyps5"])
+        self.assertLess(next(i for i, l in enumerate(out) if l.startswith("built:") and "keel_gpu" in l), out.index("step-anyps5"))
+        self.assertNotIn("NO KEEL LIBRARY", r.stderr)
+
+    def test_all_goes_on_when_keel_fails(self):
+        r = self._all(NOLIB="1"); self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("was not produced", r.stderr); self.assertIn("NO KEEL LIBRARY", r.stderr); self.assertIn("step-anyps5", r.stdout)
+        self.w("kyty/CMakeLists.txt", "project(x)\n"); r = self._all()                          # a Kyty without the target: same, reported
+        self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("no keel_gpu target", r.stderr); self.assertIn("step-anyps5", r.stdout)
 
 
 if __name__ == "__main__":
