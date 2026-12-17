@@ -3,6 +3,10 @@
 Changes across the four repositories (this one, `nativeps5-recomp`, `nativeps5-kyty`, `nativeps5-anyps5`); the
 pinned commits are in [components.lock](components.lock).
 
+## Unreleased (v2.0.1)
+
+- **ASTRO BOT shader list: 17 more pipelines.** The Metal list (`games/PPSA21567/pipelines.metal.kyplst`) gains every pipeline that 01.019 sessions on the v2.0 build drew and the list did not have (harvest of six session journals from three Macs), so those draws are built before play instead of during it. Keys only, no shader code.
+
 ## v2.0 (2026-12-17)
 
 ### TL;DR
