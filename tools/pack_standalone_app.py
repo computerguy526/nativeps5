@@ -21,15 +21,33 @@ What it does not do, on purpose:
 It fails when a value of the composed environment is still an absolute path of this machine after the rewrite
 (only the dump and the user data folders may be), and names the variable.
 
+Portable game place: the .app stores the package path only as a first guess. When it (or the game folder under
+${SUPPORT}/game/<package name>/app0) is missing, the launcher runs Contents/Resources/nps5-resolve-game (tools/app_resolve_game.py;
+ps5recomp launcher hook NPS5_LAUNCH_HOOK / NPS5_HOOK_NEED), which finds the game by content (size + sample hash; stored path,
+~/Library/Application Support/nativeps5/<id>/game.json, games/, /Volumes/*/ps5/<id>/, ~/Downloads) or asks with a macOS file
+chooser, remembers the answer, and makes the stub folder again from the package. The packer writes that game.json.
+
+Refusals (nothing is half-made on purpose; each has a code, see --json): not_built, not_prepared (shader cache missing: it would compile
+live), no_overlay (the profile's level fixes are not generated: start the game once from the toolkit, ./play <GAME>), game_missing,
+env_cap (launch.env longer than the launcher reads), sign_failed.
+
+--json contract (front ends depend on it exactly): stdout is ONE line, progress goes to stderr. Success, exit 0:
+  {"ok":true,"app":"<abs path>","title":"<id>","name":"<game name>","runtime":"keel","libs":{"keel_gpu":"<sha256-12>","libnps5_gpu":"<sha256-12>"},
+   "profile_sha":"<sha256-12 of the composed env>","warnings":[...]}
+Refusal, exit 1: {"ok":false,"title":"<id>","error":"<code>","message":"<plain words>"}  (code as listed above).
+The app goes to --to (default ~/Applications/nativeps5/). See docs/standalone-app.md.
+
 Usage:
-  python3 tools/pack_standalone_app.py <PKG_OR_DUMP_DIR> [--title PPSA12345] [--runtime keel|kyty] [-j 4]
+  python3 tools/pack_standalone_app.py <PKG_OR_DUMP_DIR> [--title PPSA12345] [--runtime keel|kyty] [--to DIR] [--json] [-j 4]
 """
 from __future__ import annotations
 
 import argparse
+import datetime
 import hashlib
 import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
@@ -82,7 +100,7 @@ EXECUTABLE_RESOURCES = {"nps5-pkgfsd"}
 PSM_INSIDE_KEYS = ("NPS5_PSM_GUARD_DIR", "NPS5_PSM_PREMAP")
 # The package of the game: points outside the .app on purpose (read-only, never copied). ps5recomp's launch.env check
 # only lets the dump and user data folders through, so these lines are added to launch.env after `nps5 build`.
-LATE_KEYS = ("NPS5_PKG",)
+LATE_KEYS = ("NPS5_PKG", "NPS5_HOOK_NEED")
 # The package index of the helper: a cache, kept in the support folder.
 PKG_CACHE_KEY = "NPS5_PKG_CACHE_DIR"
 
@@ -353,24 +371,196 @@ def seal_command(app: str, game: str) -> list[str]:
     return [NPS5_BIN, "verify-app", app, "--seal", "--game", game, "--no-sign"]
 
 
-def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: str = "") -> str:
-    environ = _resolve_env()
-    title_id = title_of(game, title)
+# ---------------------------------------------------------------------------------------------------------------- refusals, JSON
 
-    plan = _compose(title_id, environ, runtime)
+REFUSAL_CODES = ("not_built", "not_prepared", "no_overlay", "game_missing", "env_cap", "sign_failed")
+
+
+class Refusal(Exception):
+    """The packer will not make this app. code is one of REFUSAL_CODES (the --json contract), message is plain words."""
+
+    def __init__(self, code: str, message: str):
+        assert code in REFUSAL_CODES, code
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+def sha12(path: str) -> str:
+    return kyty_fingerprint(path)
+
+
+def profile_sha(env: dict[str, str]) -> str:
+    """12 hex of the composed environment (after the rewrite, without the lines that name this Mac's game place)."""
+    h = hashlib.sha256()
+    for k in sorted(env):
+        if k not in LATE_KEYS:
+            h.update(f"{k}={env[k]}\n".encode())
+    return h.hexdigest()[:12]
+
+
+def success_json(app: str, title: str, name: str, runtime: str, keel_gpu: str, libnps5_gpu: str, psha: str, warnings: list[str]) -> str:
+    """The one line of `--json` on success (front ends read exactly these keys)."""
+    return json.dumps({"ok": True, "app": app, "title": title, "name": name, "runtime": runtime,
+                       "libs": {"keel_gpu": keel_gpu, "libnps5_gpu": libnps5_gpu}, "profile_sha": psha, "warnings": warnings},
+                      separators=(",", ":"))
+
+
+def refusal_json(title: str, code: str, message: str) -> str:
+    return json.dumps({"ok": False, "title": title, "error": code, "message": message}, separators=(",", ":"))
+
+
+def overlay_problem(plan_env: dict[str, str]) -> str:
+    """"" or the message: the title profile expects level fixes (NPS5_OVERLAY_DIR) that are not generated, so the app would lack them."""
+    d = plan_env.get(OVERLAY_KEY)
+    if not d:
+        return ""
+    if os.path.isdir(d) and any(f for _r, _d, fs in os.walk(d, followlinks=True) for f in fs if not f.startswith(".") and not f.endswith(".meta.json")):
+        return ""
+    return (f"the level fixes this game's profile expects ({d}) are not generated yet, and an app without them would show the bugs they fix. "
+            "Generate them by starting the game once from the toolkit (./play <GAME>; the first start writes them), then pack again")
+
+
+def prepared_problem(plan_env: dict[str, str], runtime: str) -> str:
+    """"" or the message: the Keel runtime needs its prepared Metal shader cache (psm.programs.bin); without it the app compiles shaders live."""
+    if runtime != "keel":
+        return ""
+    d = plan_env.get("NPS5_PSM_CACHE_DIR", "")
+    if d and any(f.endswith(".programs.bin") and os.path.getsize(os.path.join(d, f)) > 0 for f in (os.listdir(d) if os.path.isdir(d) else [])):
+        return ""
+    return (f"the shader cache is not prepared ({d or 'no NPS5_PSM_CACHE_DIR'}): the app would compile shaders while you play. "
+            "Prepare it first: ./play <GAME> --prepare-only")
+
+
+# ---------------------------------------------------------------------------------------------------------------- portability
+
+HOOK_NAME = "nps5-resolve-game"
+IDENTITY_NAME = "game-identity.json"
+HOOK_SUPPORT_FILES = (("tools/app_resolve_game.py", HOOK_NAME), ("scripts/nps5lib/pkgsource.py", "pkgsource.py"))
+
+
+def game_stem(pkg: str) -> str:
+    import pkgsource
+
+    return os.path.basename(os.path.dirname(pkgsource.game_folder(pkg, "")))
+
+
+def game_identity(game: str, title_id: str, name: str, search: list[str]) -> dict:
+    """What the app knows about the game to find it again: a package by size + sample hash (as nps5 identifies packages), a dump
+    folder by its title id. `search` are folders to look in first (the bundle's games/)."""
+    if os.path.isfile(game):
+        import pkgsource
+
+        size = os.stat(game).st_size
+        return {"format": "nps5app/1", "title": title_id, "name": name, "kind": "package", "size": size,
+                "sha": pkgsource._sample_sha(game, size), "pkg": os.path.abspath(game), "search": search}
+    return {"format": "nps5app/1", "title": title_id, "name": name, "kind": "folder", "path": os.path.abspath(game), "search": search}
+
+
+def portable_game_words(env: dict[str, str], game: str, title_id: str) -> None:
+    """Replaces the absolute game places in env (in place) with forms that survive a move: the stub folder of a package lives under
+    ${SUPPORT}/game/<package name>/app0 (made again from the package when missing); the hook starts when the package (or the dump
+    folder) or that folder is missing. The stored package path stays as the first guess."""
+    env["NPS5_LAUNCH_HOOK"] = "${CONTENTS}/Resources/" + HOOK_NAME
+    if os.path.isfile(game):
+        app0 = "${SUPPORT}/game/" + game_stem(game) + "/app0"
+        env["NPS5_APP0_DIR"] = app0
+        env["NPS5_HOOK_NEED"] = os.path.abspath(game) + ":" + app0 + "/eboot.bin"
+    else:
+        env["NPS5_APP0_DIR"] = os.path.abspath(game)
+        env["NPS5_HOOK_NEED"] = os.path.abspath(game)
+
+
+def retarget_launch_env(text: str, app0: str) -> str:
+    """launch.env text with the PS4_APP_DIR line that `nps5 build` wrote (an absolute scratch path of this Mac) pointing at app0."""
+    out = []
+    for line in text.split("\n"):
+        out.append("PS4_APP_DIR=" + app0 if line.startswith("PS4_APP_DIR=") else line)
+    return "\n".join(out)
+
+
+def game_name(app: str, fallback: str) -> str:
+    try:
+        with open(os.path.join(app, "Contents", "Info.plist"), "rb") as f:
+            d = plistlib.load(f)
+        return str(d.get("CFBundleDisplayName") or d.get("CFBundleName") or fallback)
+    except (OSError, ValueError):
+        return fallback
+
+
+def write_support_mark(support: str, ident: dict) -> None:
+    """~/Library/Application Support/nativeps5/<id>/game.json: where the game was when the app was made + its identity."""
+    os.makedirs(support, exist_ok=True)
+    doc = {"format": "nps5appgame/1", "title": ident["title"], "kind": ident["kind"], "path": ident.get("pkg") or ident.get("path"),
+           "size": ident.get("size"), "sha": ident.get("sha"),
+           "written": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    with open(os.path.join(support, "game.json"), "w", encoding="utf-8") as f:
+        json.dump(doc, f, indent=1, sort_keys=True)
+
+
+def _run(cmd: list[str], quiet: bool, **kw) -> None:
+    """subprocess.run(check=True); with quiet (--json) the child's stdout goes to stderr so stdout holds only the JSON line."""
+    if quiet:
+        kw["stdout"] = sys.stderr
+    subprocess.run(cmd, check=True, **kw)
+
+
+def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: str = "", to: str = "", quiet: bool = False) -> dict:
+    """Makes the app; -> dict(app, title, name, runtime, libs, profile_sha, warnings). Raises Refusal (code + plain message)."""
+    environ = _resolve_env()
+    if not os.path.exists(game):
+        raise Refusal("game_missing", f"{game}: no such file or folder")
+    try:
+        title_id = title_of(game, title)
+    except SystemExit as e:
+        raise Refusal("game_missing", str(e))
+    if not os.path.isfile(NPS5_BIN):
+        raise Refusal("not_built", f"{NPS5_BIN} not found: this is not a built toolkit")
+
+    try:
+        plan = _compose(title_id, environ, runtime)
+    except (SystemExit, Exception) as e:   # noqa: BLE001 - compose refuses with its own Refuse/SystemExit; surface the words
+        raise Refusal("not_built", f"cannot compose the title environment: {e}")
     kyty_lib = plan.env.get("NPS5_KYTY_GPU_LIB", "") if plan.gpu == "kyty" else ""
-    bad = runtime_problems(runtime, plan.gpu, kyty_lib, plan.env) + pkg_problems(game, plan.env)
+    bad = runtime_problems(runtime, plan.gpu, kyty_lib, plan.env)
     if bad:
-        raise SystemExit("cannot pack:\n  " + "\n  ".join(bad))
-    env, caches, resources = rewrite_env(plan.env, kyty_fingerprint(kyty_lib))
+        raise Refusal("not_built", "cannot pack: " + "; ".join(bad))
+    bad = pkg_problems(game, plan.env)
+    if bad:
+        raise Refusal("game_missing", "cannot pack: " + "; ".join(bad))
+    msg = overlay_problem(plan.env)
+    if msg:
+        raise Refusal("no_overlay", msg)
+    msg = prepared_problem(plan.env, runtime)
+    if msg:
+        raise Refusal("not_prepared", msg)
+    warnings: list[str] = []
+    try:
+        env, caches, resources = rewrite_env(plan.env, kyty_fingerprint(kyty_lib))
+    except SystemExit as e:
+        raise Refusal("not_built", str(e))
     viewer = ""
     if plan.env.get("NPS5_TROPHIES") == "1" and kyty_lib:
-        viewer = build_trophy_viewer()
+        try:
+            viewer = build_trophy_viewer()
+        except (SystemExit, subprocess.CalledProcessError) as e:
+            raise Refusal("not_built", f"trophy viewer: {e}")
         env["NPS5_TROPHY_VIEWER"] = "${CONTENTS}/Resources/" + TROPHY_VIEWER_NAME
 
+    # the launcher must know the hook, else the app would keep the absolute game places
+    launcher_c = os.path.join(environ.get("NPS5_RECOMP_DIR", ""), "pkg", "pack", "assets", "launcher.c")
+    launcher_text = ""
+    if os.path.isfile(launcher_c):
+        with open(launcher_c, encoding="utf-8", errors="replace") as f:
+            launcher_text = f.read()
+    if "NPS5_LAUNCH_HOOK" not in launcher_text:
+        raise Refusal("not_built", "the ps5recomp of this toolkit has no launch hook (pkg/pack/assets/launcher.c): update it and rebuild nps5 (scripts/build.sh), then pack again")
+    cap = launcher_line_cap(launcher_text)
+
+    orig_app0 = plan.env.get("NPS5_APP0_DIR", "")
+    portable_game_words(env, game, title_id)
     support = support_dir(title_id, support)
-    apps_dir = os.path.join(environ["NPS5_SCRATCH"], "apps")
-    os.makedirs(apps_dir, exist_ok=True)
+    out_dir = os.path.abspath(os.path.expanduser(to or DEFAULT_TO))
+    os.makedirs(out_dir, exist_ok=True)
 
     with tempfile.TemporaryDirectory(prefix="nps5-pack-") as tmp:
         env_file = os.path.join(tmp, "launch.env")
@@ -379,55 +569,83 @@ def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: 
         build_env = dict(os.environ, NPS5_LAUNCH_ENV_FILE=env_file)
         if kyty_lib:
             build_env["NPS5_BUILD_KYTY_LIB"] = kyty_lib  # the opt-in of `nps5 build`; NPS5_KYTY_GPU_LIB (nps5-env.sh) does not switch it
-        subprocess.run([NPS5_BIN, "build", game, "-o", apps_dir, "-j", str(jobs)], check=True, env=build_env)
+        try:
+            _run([NPS5_BIN, "build", game, "-o", out_dir, "-j", str(jobs)], quiet, env=build_env)
+        except subprocess.CalledProcessError as e:
+            raise Refusal("not_built", f"nps5 build failed (exit {e.returncode}); is the title built? ./play <GAME> --build-only")
 
-    app = _find_app(apps_dir, title_id)
+    try:
+        app = _find_app(out_dir, title_id)
+    except SystemExit as e:
+        raise Refusal("not_built", str(e))
+    lenv = os.path.join(app, "Contents", "Resources", "launch.env")
     late = launch_env_text(env, late=True).splitlines()[1:]
-    if late:
-        with open(os.path.join(app, "Contents", "Resources", "launch.env"), "a", encoding="utf-8") as f:
-            f.write("\n".join(late) + "\n")
-    with open(os.path.join(app, "Contents", "Resources", "launch.env"), encoding="utf-8", errors="replace") as f:
+    with open(lenv, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    text = retarget_launch_env(text, env["NPS5_APP0_DIR"])
+    with open(lenv, "w", encoding="utf-8") as f:
+        f.write(text.rstrip("\n") + "\n" + ("\n".join(late) + "\n" if late else ""))
+    with open(lenv, encoding="utf-8", errors="replace") as f:
         written = f.read()
-    cap = LAUNCHER_LINES_DEFAULT
-    launcher_c = os.path.join(environ.get("NPS5_RECOMP_DIR", ""), "pkg", "pack", "assets", "launcher.c")
-    if os.path.isfile(launcher_c):
-        with open(launcher_c, encoding="utf-8", errors="replace") as f:
-            cap = launcher_line_cap(f.read())
     over = line_cap_problem(written, cap)
     if over:
-        raise SystemExit(f"{app}: {over}")
+        raise Refusal("env_cap", f"{app}: {over}")
     bad = bundle_problems(app, env, kyty_lib)
     if bad:
-        raise SystemExit(f"{app}: the .app does not carry the composed environment:\n  " + "\n  ".join(bad))
+        raise Refusal("not_built", f"{app}: the .app does not carry the composed environment: " + "; ".join(bad))
     res = os.path.join(app, "Contents", "Resources")
-    if OVERLAY_KEY in plan.env and OVERLAY_KEY not in env:
-        print(f"WARNING: the level fixes ({plan.env[OVERLAY_KEY]}) are not generated yet: the app gets none. Run the game once (./play) first.",
-              file=sys.stderr)
     for src, name in resources:
         if os.path.isdir(src):
             copy_overlay(src, os.path.join(res, name))
             continue
         shutil.copy2(src, os.path.join(res, name))
         if name in EXECUTABLE_RESOURCES:
-            subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", os.path.join(res, name)], check=True)
+            _run(["codesign", "--force", "--sign", "-", "--timestamp=none", os.path.join(res, name)], quiet)
     if viewer:
         shutil.copy2(viewer, os.path.join(res, TROPHY_VIEWER_NAME))
-        subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", os.path.join(res, TROPHY_VIEWER_NAME)], check=True)
-    for src, name in caches:
+        _run(["codesign", "--force", "--sign", "-", "--timestamp=none", os.path.join(res, TROPHY_VIEWER_NAME)], quiet)
+
+    # the game-finding hook, its helpers and the game's identity (read-only knowledge; the game itself is never copied)
+    name = game_name(app, title_id)
+    for src, dst in HOOK_SUPPORT_FILES:
+        shutil.copy2(os.path.join(REPO, src), os.path.join(res, dst))
+    os.chmod(os.path.join(res, HOOK_NAME), 0o755)
+    recomp_stubs = os.path.join(environ.get("NPS5_RECOMP_DIR", ""), "tools", "pkgref_stubs.py")
+    if os.path.isfile(game):
+        if not os.path.isfile(recomp_stubs):
+            raise Refusal("not_built", f"{recomp_stubs} not found (the hook makes the game folder again from the package with it)")
+        shutil.copy2(recomp_stubs, os.path.join(res, "pkgref_stubs.py"))
+    search = [os.path.join(environ["NPS5_ROOT"], "games")] if environ.get("NPS5_ROOT") else []
+    ident = game_identity(game, title_id, name, search)
+    with open(os.path.join(res, IDENTITY_NAME), "w", encoding="utf-8") as f:
+        json.dump(ident, f, indent=1, sort_keys=True)
+    write_support_mark(support, ident)
+    if os.path.isfile(game) and orig_app0 and os.path.isdir(orig_app0):
+        # the stub folder this Mac made for the package: seeded (copy-on-write) where the app looks; the app makes it itself if absent
+        _clone(os.path.dirname(orig_app0), os.path.join(support, "game", game_stem(game)))
+    for src, cname in caches:
         if not os.path.exists(src):  # not produced yet (no prepared cache, or a journal only): the app creates it
+            warnings.append(f"cache {os.path.basename(src)} is not produced yet; the app creates it")
             continue
-        _clone(src, os.path.join(support, "kyty-cache", name))
+        _clone(src, os.path.join(support, "kyty-cache", cname))
     for sub in ("kk-archive", "kk-libcache", "metal-shaders"):
         os.makedirs(os.path.join(support, "kyty-cache", sub), exist_ok=True)
 
-    # launch.env and Resources were changed after the build sealed them: seal again, then sign (the seal comes before the signature)
-    subprocess.run(seal_command(app, game), check=True)
+    try:
+        # launch.env and Resources were changed after the build sealed them: seal again, then sign (the seal comes before the signature)
+        _run(seal_command(app, game), quiet)
+        # The last change to the bundle is made: sign it (frameworks and executables were signed by nps5 build).
+        _run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], quiet)
+        _run(["codesign", "--verify", "--strict", app], quiet)
+    except subprocess.CalledProcessError as e:
+        raise Refusal("sign_failed", f"sealing or signing {app} failed ({' '.join(e.cmd[:2])}, exit {e.returncode})")
+    print(f"Ready: {app}", file=sys.stderr if quiet else sys.stdout)
+    return {"app": app, "title": title_id, "name": name, "runtime": runtime,
+            "keel_gpu": sha12(kyty_lib), "libnps5_gpu": sha12(os.path.join(app, "Contents", "Frameworks", "libnps5_gpu.dylib")),
+            "profile_sha": profile_sha(env), "warnings": warnings}
 
-    # The last change to the bundle is made: sign it (frameworks and executables were signed by nps5 build).
-    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
-    subprocess.run(["codesign", "--verify", "--strict", app], check=True)
-    print(f"Ready: {app}")
-    return app
+
+DEFAULT_TO = "~/Applications/nativeps5"
 
 
 def main() -> int:
@@ -436,9 +654,24 @@ def main() -> int:
     p.add_argument("--title", default="", help="the title id (PPSA12345) when the package's file name does not carry it")
     p.add_argument("--runtime", choices=("keel", "kyty"), default="keel", help="keel (default, v2.0): keel_gpu.dylib on the Metal renderer; kyty: the Vulkan library")
     p.add_argument("--support", default="", help="the folder that gets the seeded caches (default: ~/Library/Application Support/nativeps5/<id>, where a double-clicked app looks)")
+    p.add_argument("--to", default=DEFAULT_TO, help="the folder that gets the .app (default %(default)s)")
+    p.add_argument("--json", action="store_true", help="print one JSON line on stdout (contract in the module docstring); progress goes to stderr")
     p.add_argument("-j", "--jobs", type=int, default=4)
     ns = p.parse_args()
-    pack(ns.game, ns.jobs, ns.title, ns.runtime, ns.support)
+    tid = ns.title
+    try:
+        r = pack(ns.game, ns.jobs, ns.title, ns.runtime, ns.support, ns.to, quiet=ns.json)
+    except Refusal as e:
+        if not tid:
+            m = re.search(r"PPSA\d{5}", os.path.basename(ns.game))
+            tid = m.group(0) if m else ""
+        if ns.json:
+            print(refusal_json(tid, e.code, e.message))
+        else:
+            print(f"refused ({e.code}): {e.message}", file=sys.stderr)
+        return 1
+    if ns.json:
+        print(success_json(r["app"], r["title"], r["name"], r["runtime"], r["keel_gpu"], r["libnps5_gpu"], r["profile_sha"], r["warnings"]))
     return 0
 
 

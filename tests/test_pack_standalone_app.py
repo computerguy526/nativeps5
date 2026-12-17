@@ -274,7 +274,7 @@ class KeelRuntime(unittest.TestCase):
         with open(os.path.join(REPO, "tools", "pack_standalone_app.py")) as f:
             src = f.read()
         self.assertLess(src.index("seal_command(app, game)"), src.index('["codesign", "--force", "--sign", "-", "--timestamp=none", app]'))
-        self.assertLess(src.index('f.write("\\n".join(late)'), src.index("seal_command(app, game)"))
+        self.assertLess(src.index('"\\n".join(late)'), src.index("seal_command(app, game)"))
 
     def test_launcher_line_cap(self):
         self.assertEqual(P.launcher_line_cap("char lines[256][1536]; int nl = 0;"), 256)
@@ -303,6 +303,96 @@ class NoWayToMoveOrEmbedTheDump(unittest.TestCase):
             src = f.read()
         for word in ("shutil.move", "os.remove(", "shutil.rmtree(dump", "Resources/app0"):
             self.assertNotIn(word, src)
+
+
+class Refusals(unittest.TestCase):
+    def test_overlay(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(P.overlay_problem({}), "")                                         # profile expects none
+            self.assertIn("./play", P.overlay_problem({"NPS5_OVERLAY_DIR": d}))                  # empty folder: not generated
+            self.assertIn("not generated", P.overlay_problem({"NPS5_OVERLAY_DIR": d + "/nope"}))
+            open(os.path.join(d, "x.meta.json"), "w").write("{}")
+            self.assertTrue(P.overlay_problem({"NPS5_OVERLAY_DIR": d}))                          # only the generator's meta file
+            open(os.path.join(d, "level.bin"), "w").write("x")
+            self.assertEqual(P.overlay_problem({"NPS5_OVERLAY_DIR": d}), "")
+
+    def test_prepared(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(P.prepared_problem({}, "kyty"), "")
+            self.assertIn("--prepare-only", P.prepared_problem({"NPS5_PSM_CACHE_DIR": d}, "keel"))
+            open(os.path.join(d, "psm.programs.bin"), "w").close()
+            self.assertTrue(P.prepared_problem({"NPS5_PSM_CACHE_DIR": d}, "keel"))                # empty file
+            open(os.path.join(d, "psm.programs.bin"), "w").write("x")
+            self.assertEqual(P.prepared_problem({"NPS5_PSM_CACHE_DIR": d}, "keel"), "")
+
+    def test_codes_are_the_contract(self):
+        self.assertEqual(P.REFUSAL_CODES, ("not_built", "not_prepared", "no_overlay", "game_missing", "env_cap", "sign_failed"))
+        with self.assertRaises(AssertionError):
+            P.Refusal("other", "x")
+
+    def test_json_lines(self):
+        import json
+        ok = json.loads(P.success_json("/a/B.app", "PPSA00000", "B", "keel", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "cccccccccccc", ["w"]))
+        self.assertEqual(list(ok), ["ok", "app", "title", "name", "runtime", "libs", "profile_sha", "warnings"])
+        self.assertEqual((ok["ok"], ok["libs"]), (True, {"keel_gpu": "aaaaaaaaaaaa", "libnps5_gpu": "bbbbbbbbbbbb"}))
+        no = json.loads(P.refusal_json("PPSA00000", "no_overlay", "words"))
+        self.assertEqual(no, {"ok": False, "title": "PPSA00000", "error": "no_overlay", "message": "words"})
+        self.assertNotIn("\n", P.success_json("/a", "t", "n", "keel", "", "", "", []))
+
+    def test_cli_refuses_a_missing_game_with_json_and_exit_code(self):
+        import json
+        r = subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools", "pack_standalone_app.py"), "--json", "/nonexistent/EP9000-PPSA00009_00-0.pkg"],
+                           capture_output=True, text=True, env=dict(os.environ, NPS5_ROOT=REPO))
+        self.assertNotEqual(r.returncode, 0)
+        line = json.loads(r.stdout.strip().splitlines()[-1])
+        self.assertEqual((line["ok"], line["error"], line["title"]), (False, "game_missing", "PPSA00009"))
+        self.assertEqual(len(r.stdout.strip().splitlines()), 1)
+
+    def test_profile_sha_ignores_the_game_place(self):
+        a = {"A": "1", "NPS5_PKG": "/x.pkg", "NPS5_HOOK_NEED": "/x.pkg:y"}
+        b = {"A": "1", "NPS5_PKG": "/other.pkg", "NPS5_HOOK_NEED": "/other.pkg:y"}
+        self.assertEqual(P.profile_sha(a), P.profile_sha(b))
+        self.assertNotEqual(P.profile_sha(a), P.profile_sha({"A": "2"}))
+        self.assertEqual(len(P.profile_sha(a)), 12)
+
+
+class Portable(unittest.TestCase):
+    def test_package_words(self):
+        with tempfile.TemporaryDirectory() as d:
+            pkg = os.path.join(d, "EP9000-PPSA00000_00-0000000000000000.pkg"); open(pkg, "wb").write(b"x")
+            env = {"NPS5_APP0_DIR": "/srv/scratch/game/x/app0"}
+            P.portable_game_words(env, pkg, "PPSA00000")
+            self.assertEqual(env["NPS5_APP0_DIR"], "${SUPPORT}/game/EP9000-PPSA00000_00-0000000000000000/app0")
+            self.assertEqual(env["NPS5_HOOK_NEED"], pkg + ":" + env["NPS5_APP0_DIR"] + "/eboot.bin")
+            self.assertEqual(env["NPS5_LAUNCH_HOOK"], "${CONTENTS}/Resources/nps5-resolve-game")
+            self.assertIn("NPS5_HOOK_NEED", P.LATE_KEYS)
+
+    def test_dump_folder_words(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = {}
+            P.portable_game_words(env, d, "PPSA00000")
+            self.assertEqual((env["NPS5_APP0_DIR"], env["NPS5_HOOK_NEED"]), (d, d))
+
+    def test_retarget(self):
+        t = "A=1\nPS4_APP_DIR=/srv/scratch/game/x/app0\nB=2\n"
+        self.assertEqual(P.retarget_launch_env(t, "${SUPPORT}/game/x/app0"), "A=1\nPS4_APP_DIR=${SUPPORT}/game/x/app0\nB=2\n")
+
+    def test_identity_is_content_not_place(self):
+        with tempfile.TemporaryDirectory() as d:
+            a, b = os.path.join(d, "a.pkg"), os.path.join(d, "b.pkg")
+            for f in (a, b):
+                open(f, "wb").write(b"PKGDATA" * 100)
+            ia, ib = P.game_identity(a, "PPSA00000", "G", []), P.game_identity(b, "PPSA00000", "G", [])
+            self.assertEqual((ia["size"], ia["sha"]), (ib["size"], ib["sha"]))
+            self.assertEqual(ia["kind"], "package")
+            self.assertEqual(P.game_identity(d, "PPSA00000", "G", ["/g"])["kind"], "folder")
+
+    def test_support_mark(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            P.write_support_mark(d, {"title": "PPSA00000", "kind": "package", "pkg": "/p.pkg", "size": 5, "sha": "ab"})
+            m = json.load(open(os.path.join(d, "game.json")))
+            self.assertEqual((m["path"], m["size"], m["sha"]), ("/p.pkg", 5, "ab"))
 
 
 if __name__ == "__main__":
