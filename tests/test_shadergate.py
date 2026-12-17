@@ -101,6 +101,36 @@ class Prepare(unittest.TestCase):
         self.assertTrue(any("warm start 1 ended rc=1" in l for l in lines), lines)
         self.assertFalse(self.ok(prep(extra=w1 + "\n" + w2 + "\n" + bad.replace("start 1", "start 2").replace("rc=1", "rc=-15"))))
 
+class PsmPrepare(unittest.TestCase):
+    LOG = ("prepare: Metal renderer: Metal shaders: 168/8843 (1%)\n"
+           "prepare: the Metal renderer built 1828 shaders, 6689 pipelines and 326 compute kernels in 56 s\nprepare: rc=0, /x/cache/metal\n")
+
+    def test_psm_prepare_passes(self):
+        ok, lines = G.judge_prepare(self.LOG)
+        self.assertTrue(ok, lines)
+        self.assertIn("psm prepare: built 1828 shaders, 6689 pipelines, 326 compute kernels", "\n".join(lines))
+
+    def test_psm_prepare_nonzero_rc_fails(self):
+        ok, lines = G.judge_prepare(self.LOG.replace("rc=0", "rc=3"))
+        self.assertFalse(ok)
+        self.assertIn("FAIL: prepare ended rc=3", "\n".join(lines))
+
+    def test_psm_prepare_failed_to_compile_fails(self):
+        self.assertFalse(G.judge_prepare(self.LOG + "2 failed to compile\n")[0])
+
+    def test_psm_prepare_incomplete_progress_fails(self):
+        self.assertFalse(G.judge_prepare(self.LOG + "KYTY_EVENT: prepare-progress x shaders=5/9 pipelines=1/1 compute=1/1\n")[0])
+
+    def test_without_the_psm_line_it_is_still_judged_as_kk(self):
+        ok, lines = G.judge_prepare("prepare: rc=0\n")
+        self.assertFalse(ok)
+        self.assertIn("FAIL: no 'Shader precompile: done, X/Y' line", "\n".join(lines))
+
+    def test_kk_markers_keep_the_kk_rules(self):
+        ok, lines = G.judge_prepare(self.LOG + "[kk-archive] stats (sigterm): libraries 0 (0 slow, 0 ms), pipelines archive-hit 1 (1 ms) compiled 0 (0 slow, 0 ms), pending 0, x\n")
+        self.assertIn("FAIL: no 'Shader precompile: done, X/Y' line", "\n".join(lines))
+
+
 class GameRun(unittest.TestCase):
     def ok(self, t, allow=None):
         return G.judge_game(t, allow)[0]

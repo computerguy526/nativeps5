@@ -74,6 +74,8 @@ MSL_COMPUTE = re.compile(r"\[kk-mslinject\] override (\S+) ")
 MSL_GFX = re.compile(r"\[kk-mslinject\] gfx override (\S+) ")
 LAUNCH = re.compile(r"^Launch phase:|KYTY_EVENT: first-flip", re.M)
 PSM_LAUNCH = re.compile(r"\[psm\] perf: fps=[\d.]+|\[framerate\] frame \d+ measured\b")
+PSM_PREPARED = re.compile(r"prepare: the Metal renderer built (\d+) shaders, (\d+) pipelines and (\d+) compute kernels in (\d+) s")
+PREPARE_RC = re.compile(r"^prepare: rc=(-?\d+)\b", re.M)
 WARM_FAILED = re.compile(r"prepare: warning: warm start (\d+) ended rc=(-?\d+)")
 
 
@@ -230,6 +232,27 @@ def judge_prepare(text, allow=None, custom=None, gpu=None, route=None):
     bad, info = [], []
     cap = lambda k, d=0: allow.get(k, (d, ""))[0]
     done = SHADER_DONE.findall(text)
+    pp = PSM_PREPARED.search(text)
+    if pp and not done and not ARCHIVE.search(text):
+        # Metal-renderer (psm) prepare: it prints one summary line and a final rc; none of the Kyty/KK lines exist. KK runs are judged below, unchanged.
+        sh, pl, kn, secs = map(int, pp.groups())
+        info.append("psm prepare: built %d shaders, %d pipelines, %d compute kernels in %d s" % (sh, pl, kn, secs))
+        for rc in PREPARE_RC.findall(text):
+            if int(rc):
+                bad.append("prepare ended rc=%s" % rc)
+        for n in FAILED_TO_COMPILE.findall(text):
+            if int(n):
+                bad.append("%s failed to compile (Metal shaders/graphics)" % n)
+        for i, rc in sorted(set(WARM_FAILED.findall(text))):
+            bad.append("warm start %s ended rc=%s" % (i, rc))
+        pr = last(PROGRESS, text)
+        if pr:
+            v = list(map(int, pr.groups()))
+            if v[0] != v[1] or v[2] != v[3] or v[4] != v[5]:
+                bad.append("last prepare-progress incomplete: shaders %d/%d pipelines %d/%d compute %d/%d" % tuple(v))
+        ci, cb, cw = custom_prepare(text, custom or [], gpu, route)
+        info += ci; bad += cb
+        return not bad, ["PASS" if not bad else "FAIL"] + ["  " + i for i in info] + ["  WARN: " + w for w in cw] + ["  FAIL: " + b for b in bad]
     if not done:
         bad.append("no 'Shader precompile: done, X/Y' line (the shader prepare never finished)")
     for x, y, comp, rel, pres, skip, fail in done:
