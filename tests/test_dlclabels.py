@@ -87,7 +87,6 @@ class Find(unittest.TestCase):
 
 
 class RunSwitch(unittest.TestCase):
-    setUp = trun.T.setUp
     titles = trun.T.titles
     plan = trun.T.plan
     refused = trun.T.refused
