@@ -149,8 +149,7 @@ class Files(unittest.TestCase):
     def test_shipped_lists_derive_their_recorded_compute_keys(self):
         # regression (v1.4.5): ASTRO's list had 70 compute entries (SAROS 524) whose padding made the loader derive a key no dispatch uses
         games = os.path.join(ROOT, "games")
-        for gid in sorted(os.listdir(games)):
-            path = os.path.join(games, gid, "pipelines.kyplst")
+        for gid, path in [(g, os.path.join(games, g, n)) for g in sorted(os.listdir(games)) for n in ("pipelines.kyplst", "pipelines.metal.kyplst")]:
             if not os.path.isfile(path):
                 continue
             dirty = K.check(path)["repaired"]
@@ -159,6 +158,53 @@ class Files(unittest.TestCase):
             else:
                 self.assertEqual(dirty, 0, gid)
 
+
+@unittest.skipUnless(HAVE_ZSTD, "needs Python 3.14 or the zstd tool")
+class Metal(unittest.TestCase):
+    """The Metal renderer's list = the title's list with its own entries (section 1000) added."""
+    FORMS = struct.pack("<I", 2) + b"form1form2"
+    BASE = [(1, b"info"), (2, b"levels"), (3, b"shaders"), (4, FORMS), (5, b"pipelines"), (6, b"files")]
+    MORE = struct.pack("<I", 3) + b"form1form2form3"
+
+    def lists(self, base=BASE, forms=MORE, metal=b"mine"):
+        return list_file(base), list_file([(i, forms if i == 4 else r) for i, r in self.BASE] + [(1000, metal)])
+
+    def test_the_same_list_and_more(self):
+        self.assertEqual(K.metal_behind(*self.lists()), []); self.assertEqual(K.metal_behind(*self.lists(forms=self.FORMS)), [])
+
+    def test_behind(self):
+        for base in ([(i, b"new" if i == 5 else r) for i, r in self.BASE], self.BASE + [(7, b"generated")], self.BASE[:-1],
+                     [(i, struct.pack("<I", 2) + b"form1formX" if i == 4 else r) for i, r in self.BASE]):
+            why = K.metal_behind(*self.lists(base)); self.assertEqual(len(why), 1, why)
+        a, _ = self.lists(); self.assertEqual(K.metal_behind(a, a), ["it has no entries of the Metal renderer"])
+
+    def test_merge_brings_it_up_to_date(self):
+        new = [(i, b"new pipelines" if i == 5 else r) for i, r in self.BASE]
+        a, b = self.lists(new); out = K.metal_merge(a, b); self.assertEqual(K.metal_behind(a, out), [])
+        got = {s["id"]: s["raw"] for s in K.read_sections(out)[1]}; self.assertEqual((got[5], got[4], got[1000]), (b"new pipelines", self.MORE, b"mine"))
+        new = [(i, struct.pack("<I", 2) + b"form1formX" if i == 4 else r) for i, r in self.BASE]                       # other forms: those only Metal needs are lost, its entries are not
+        a, b = self.lists(new); got = {s["id"]: s["raw"] for s in K.read_sections(K.metal_merge(a, b))[1]}; self.assertEqual((got[4][4:], got[1000]), (b"form1formX", b"mine"))
+        with self.assertRaises(K.FormatError): K.metal_merge(a, a)
+
+    def test_command(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = [os.path.join(d, n) for n in ("a", "b")]
+            for path, data in zip(p, self.lists([(i, b"new" if i == 5 else r) for i, r in self.BASE])):
+                with open(path, "wb") as f: f.write(data)
+            go = lambda *a: subprocess.run([sys.executable, "-I", os.path.join(ROOT, "scripts", "nps5lib", "kyplst.py"), "metal"] + list(a), capture_output=True, text=True)
+            r = go(*p); self.assertEqual(r.returncode, 1); self.assertIn("section 5 is another", r.stdout)
+            self.assertEqual(go(*p, p[1]).returncode, 0); self.assertEqual(go(*p).returncode, 0); self.assertEqual(go(p[0], os.path.join(d, "no")).returncode, 2)
+
+    def test_shipped_metal_lists_are_up_to_date(self):
+        games, n = os.path.join(ROOT, "games"), 0
+        for gid in sorted(os.listdir(games)):
+            a, b = (os.path.join(games, gid, x) for x in ("pipelines.kyplst", "pipelines.metal.kyplst"))
+            if os.path.isfile(a) and os.path.isfile(b):
+                n += 1
+                with open(a, "rb") as f, open(b, "rb") as g:
+                    self.assertEqual(K.metal_behind(f.read(), g.read()), [], "%s: pipelines.kyplst was changed: python3 -I scripts/nps5lib/kyplst.py metal "
+                                     "games/%s/pipelines.kyplst games/%s/pipelines.metal.kyplst games/%s/pipelines.metal.kyplst, then scripts/verify-pipeline-list.sh" % ((gid,) * 4))
+        self.assertGreaterEqual(n, 5)
 
 
 class DataFiles(unittest.TestCase):

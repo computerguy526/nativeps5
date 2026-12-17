@@ -27,12 +27,22 @@ ue5	decoder=0x6ea51c0	fp=de94b558d54b8f29	abi=oodlelz14
 # ---- Environment words ----
 # The footprint guard was raised once, by the owner, from 17408 to 18432 MiB for this title (the 24 GB Mac limit is 18944); it is
 # never raised further and never to make a scene pass.
-env	NPS5_WINDOW_TITLE_NAME=Cronos	-	window title label
 env	NPS5_GPU=kyty	gpu=kyty	back end selector word
-env	NPS5_UECVAR_SET=g.TimeoutForBlockOnRenderFence=1800000	gpu=kyty	the render-fence wait stays 30 min while the first start compiles the warm list
+env	NPS5_UECVAR_SET=r.Nanite.PersistentThreadsCulling=0,r.RayTracing.Enable=0,r.Nanite.PrimShaderRasterization=0,r.Nanite.MeshShaderRasterization=0,g.TimeoutForBlockOnRenderFence=1800000	gpu=kyty	the SAROS Unreal 5.5 set (Nanite compute culling and the primitive/mesh-shader raster off, ray tracing off), on in every Cronos run on the Metal renderer (cronospsm 12-13, read back applied); the render-fence wait stays 30 min while the first start compiles the warm list
 env	NPS5_UECVAR_SET_FOR=100000	gpu=kyty	the cvars stay applied past 120 s
 env	NPS5_SELF_MEM_LIMIT_MB=18432	gpu=kyty	footprint guard for this title (17770 MiB was reached at about 8.5 min of a cold-cache session)
 env	KYTY_EOP_TIMESTAMPS=cbtime	gpu=kyty	record-time clocks instead of the preset's counter-heap timestamps (refused by the env_forbidden row below)
+# Words the translated program needs on the `nps5 run` path (cronospsm 12-13: the app's launch.env carried them, `nps5 run --bin` does not
+# read it; without the first two the game froze after about 40 flips on both renderers, all guest threads waiting, the GPU idle).
+env	NPS5_UNRESOLVED_RET0=1	-	unresolved imports return 0 (as SAROS)
+env	NPS5_PTHREAD_EXIT_SCE=1	-	pthread exit through the SCE path (as SAROS)
+env	NPS5_DMEM_RANGES=1	-	direct-memory release and map use the console's range rules (a map that spans two adjacent allocations works; a release frees only its range): without it the game aborted in gameplay at about 133 s, with it a 300 s run reached gameplay (cronosgpu-2026-12-13; needs recomp fc2d19d9/17abb716, nps5-one-recomp-v2rc5b; an app built without it ignores the word)
+env	NPS5_SIGNIN_RESULT_BYTES=16	-	the sign-in dialog result fills only the 16 bytes the game gives (a 48-byte copy smashed its stack); a translation without the word ignores it
+env	NPS5_AJM_INIT_ANY_RESERVED=1	-	the sound engine's sceAjmInitialize(0x300000000) is accepted (refused without it, as Rayman PPSA34056 and Shinobi PPSA19461)
+env	NPS5_KK_IMAGE_INT64=1	gpu=kyty	64-bit image atomics in KosmicKrisp (Unreal 5.5 Nanite, as SAROS)
+env	NPS5_KK_BUFFER_INT64=1	gpu=kyty	64-bit buffer atomics in KosmicKrisp (as SAROS)
+env	NPS5_KK_RESIDENCY_LOCK=1	gpu=kyty	KosmicKrisp residency lock (as SAROS)
+env	NPS5_KK_SWITCH_TREE=1	gpu=kyty	KosmicKrisp switch tree (as SAROS)
 env_advised	NPS5_UECVAR_LIST	the Unreal console-variable list made from your own eboot (README "Setting it up": `uecvar xref -o x.json <eboot.bin>` then `uecvar dumplist x.json > titles/PPSA24096.list`, and NPS5_UECVAR_LIST=<that file> in titles/PPSA24096.env); without it the render-fence cvar is inert and a cold first start can trip the render-fence timeout
 env_forbidden	KYTY_EOP_TIMESTAMPS=gpu	Metal counter heaps kernel-panicked the Mac
 
@@ -40,3 +50,67 @@ env_forbidden	KYTY_EOP_TIMESTAMPS=gpu	Metal counter heaps kernel-panicked the Ma
 fact.content_version	01.010.000 (sce_sys/param.json contentVersion), SDK 10.00
 fact.footprint_gb	9.1 in the menu with a warm cache; 14-17.8 in a cold-cache play session
 fact.pack	about 35 GB as dumped (UE IoStore .ucas of 1, 14 and 19 GB)
+env	KEEL_CP_WAIT_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP_CARRY_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro); Cronos: Keel smoke rc5c_cronos
+env	KEEL_CP_DRAW_STAGE=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro); Cronos: Keel smoke rc5c_cronos
+env	KEEL_CP_FLUSH_ASK=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro); Cronos: Keel smoke rc5c_cronos
+env	KEEL_CP_SLICE_DRAIN=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro); Cronos: Keel smoke rc5c_cronos
+env	KEEL_CP_WAIT_NOW=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro); Cronos: Keel smoke rc5c_cronos
+env	KEEL_CP_WAKE_PARITY=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro); Cronos: Keel smoke rc5c_cronos
+env	KYTY_CFG_BREAK_MERGE=1	gpu=kyty	shader CFG structuring: a break-merge shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; cfgfix-reach: 0 of 180 Sparta and 0 of 427/1728 ASTRO stages changed)
+env	KYTY_CFG_SKIP_ROUTE=1	gpu=kyty	shader CFG structuring: a skip-route shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; same reach result as KYTY_CFG_BREAK_MERGE)
+env	KYTY_CFG_CLONE_EXITS=1	gpu=kyty	shader CFG structuring: cloned exit blocks (Cronos PS 20cb4bfa, SAROS PS 0a2e7bc5); never on ASTRO until its two changed PS pairs (speedrun_booster, worldmap) are run
+
+# ---- the Metal renderer (docs/renderers.md; v2.0 ships only this renderer): who may choose it, what a start uses, and every word it is played with
+# rc4g6 12-15: Cronos on the psm renderer, box 3 gate (3 default + 3 Keel runs, 300 s, no guard action, no GPU error); nothing about its pictures is proven (work/research/v20-rc4-2026-12-15.md 8.8).
+metal_renderer	open	-	bring-up: Cronos on the direct-Metal renderer; nothing on it is validated
+renderer	metal	-	v2.0 ships the Metal renderer only (USER 2026-12-14): Metal is this title's default
+env	NPS5_KYTY_PSM=1	gpu=kyty,renderer=metal	names the renderer for scripts and logs
+env	NPS5_PSM_PLAY=1	gpu=kyty,renderer=metal	the library's preset for play; every word of it is a row here, so that all it adds is that nothing turns the GPU guard off
+env	NPS5_PSM_GUARD_ON=1	gpu=kyty,renderer=metal	the GPU guard: a GPU that stops answering ends the game, not the Mac's screen
+env	NPS5_PSM_NATIVE_MESH_INDIRECT=0	gpu=kyty,renderer=metal	mesh draws whose counts the GPU writes are looked at first (the other way stalled the GPU in some levels)
+env	NPS5_PSM_LIST=1	gpu=kyty,renderer=metal	the title's pipeline list is built before the game's first draw
+env	NPS5_PSM_LABELS=auto	gpu=kyty,renderer=metal	the game hears that work is done when it is, without a command buffer for each
+env	NPS5_PSM_LINK=1	gpu=kyty,renderer=metal	vertex outputs that no pixel program reads are left out
+env	NPS5_PSM_LOOP_COUNT=1	gpu=kyty,renderer=metal	the loop-count budget of compute programs (Cronos: 4.3x frame rate with the next word, cronosab-2026-12-14: 19.4 against 4.5 fps, kernels 320 -> 12 ms)
+env	NPS5_PSM_RECT_INDIRECT=1	gpu=kyty,renderer=metal	indirect rectangle-list draws are drawn natively from records converted on the GPU, not read on the CPU after a GPU wait (every refused indirect draw of the title was this kind; the 1.9-2.2 s per 100 frames CPU wait is gone; Kyty psm/v2rc5-ux rect part of 232cb33ba)
+env	NPS5_PSM_BINDLESS=profile	gpu=kyty,renderer=metal	images bound through tables, where this profile has KYTY_BINDLESS=1
+env	NPS5_PSM_LODSTATS=1	gpu=kyty,renderer=metal	texture streaming gets its answers (KYTY_LOD_STATS_MODE=gpu): full texture detail
+env	NPS5_PSM_FRAME_DONE=1	gpu=kyty,renderer=metal	the game does not write over a frame that the GPU still reads
+env	NPS5_PSM_TOUCHED=1	gpu=kyty,renderer=metal	tables that shaders write are not read one submission old
+env	KYTY_MACOS_MENUBAR=1	gpu=kyty,renderer=metal	the Graphics menu, which turns MetalFX off and on while playing
+env	NPS5_PSM_FAST=1	gpu=kyty,renderer=metal	the twelve speed words below in one; each is said as well
+env	NPS5_PSM_THREADS=2	gpu=kyty,renderer=metal	draws are recorded on a thread of their own
+env	NPS5_PSM_SRT_BATCH=1	gpu=kyty,renderer=metal	a program's tables are read in runs
+env	NPS5_PSM_VS_RESET=1	gpu=kyty,renderer=metal	vertex inputs are cleared only as far as they were filled
+env	NPS5_PSM_CODE_HASH=1	gpu=kyty,renderer=metal	program code is hashed again only after a write
+env	NPS5_PSM_QUICK_RESOLVE=1	gpu=kyty,renderer=metal	an address is looked for first where the last one was
+env	NPS5_PSM_QUICK_BIND=1	gpu=kyty,renderer=metal	the texture a descriptor was last
+env	NPS5_PSM_BIND_MEMO=1	gpu=kyty,renderer=metal	what a stage bound last
+env	NPS5_PSM_VERTEX_WAIT=3	gpu=kyty,renderer=metal	a vertex stage waits only for what it reads
+env	NPS5_PSM_SHADER_OPT=274735	gpu=kyty,renderer=metal	cheaper vertex programs, plus the dispatch work budget (bit 262144): a runaway compute loop at the first load stalled the GPU (rc 88) without it; another value builds every shader again
+env	NPS5_PSM_DEPTH_FEEDBACK=1	gpu=kyty,renderer=metal	a pass goes on when its depth is sampled
+env	NPS5_PSM_FLUSH_HOLD=3	gpu=kyty,renderer=metal	fewer command buffers
+env	NPS5_PSM_MESH_RESTART=1	gpu=kyty,renderer=metal	strips with restart markers
+env	NPS5_PSM_BLOCK_VIEWS=1	gpu=kyty,renderer=metal	texture pages that a kernel writes as plain words: the ground and the walls
+env	KYTY_BACK_ADDRESS_BASES=1	gpu=kyty,renderer=metal	memory that compute programs read through pointers is there before they run
+env	KYTY_BACK_ADDRESS_BASES_GFX=1	gpu=kyty,renderer=metal	the same for draws, KiB behind each pointer
+env	KYTY_BINDLESS=1	gpu=kyty,renderer=metal	bindless descriptor path (as SAROS; NPS5_PSM_BINDLESS=profile turns it on)
+env	NPS5_PSM_TARGET_REACHED=1	gpu=kyty,renderer=metal	an idle render target is also dead when a target drawn later lies over part of its memory and reaches out of it: without it every Cronos run on the Metal renderer ran out of memory at about 130 s (cronosfable 12-13: control rc 86 at 18.5 GB; with the two words rc 0 over 270 s, peak 12.7-13.5 GB)
+env	NPS5_PSM_TARGET_IDLE_FRAMES=8	gpu=kyty,renderer=metal	with NPS5_PSM_TARGET_REACHED=1: a dead target leaves after 8 unused frames, not only by the 10 s time rule
+env	KYTY_PREDICATION_NO_DRAIN=2	gpu=kyty,renderer=metal	predication without a GPU drain
+env	KYTY_GDS_EOP_MODE=defer	gpu=kyty,renderer=metal	GDS end-of-pipe writes deferred
+env	KYTY_PS_UINT32_TARGETS=1	gpu=kyty,renderer=metal	pixel stages writing 32-bit integer targets
+env	KYTY_DCC_KNOWN_FILL_ALIASED=1	gpu=kyty,renderer=metal	DCC known-fill of aliased targets
+env	KYTY_CP_READ_IMAGE_SYNC=1	gpu=kyty,renderer=metal	image reads synchronised with the command processor
+env	KYTY_STORE_COMPLETION_FENCE=1	gpu=kyty,renderer=metal	stores completed before the dependent dispatch
+env	KYTY_DISPATCHER_TREE=1	gpu=kyty,renderer=metal	dispatcher as a switch tree (joins the codegen fingerprint)
+env	KYTY_BUNDLE_COMPACT=1	gpu=kyty,renderer=metal	Nanite shader-bundle compaction
+env	KYTY_SKIP_UNDECODABLE=1	gpu=kyty,renderer=metal	an undecodable instruction skips the shader instead of aborting
+env	KYTY_GBCOPY_REMAP=auto	gpu=kyty,renderer=metal	G-buffer copy at the scaled render size
+env	KYTY_IMAGE_CONTAINS=1	gpu=kyty,renderer=metal	image containment lookup
+env	KYTY_DEPTH_GROW_RECREATE=1	gpu=kyty,renderer=metal	a depth target narrower than the request is recreated
+env	KYTY_ALIAS_REBUILD_PRESERVE_TIGHT=1	gpu=kyty,renderer=metal	a partial render-target rebuild moves only the blocks it owns
+env	KYTY_PIPELINE_TAKE_TIMEOUT_MS=8000	gpu=kyty,renderer=metal	a draw waits at most 8 s for a pipeline build that never returns
+env	MallocLargeCache=0	gpu=kyty,renderer=metal	freed large blocks of memory go back to macOS at once: about 260 MB less in one level, the same speed (with Vulkan only where a row above says so)

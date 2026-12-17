@@ -67,6 +67,67 @@ class T(unittest.TestCase):
     def test_compile_never_ends_hits_ceiling(self):
         self.ok(play(Judge(90, "pic+10", max_s=180), compiling(10, 400, 9000)), W.TIMEOUT, 180, 181)
 
+    # ---- a game that still presents is never stopped
+    def test_metal_perf_lines_are_progress(self):
+        # a fast menu on the Metal renderer: four frame dumps, the last at 58 s, then only the renderer's own lines (frames every 1.8 s)
+        j = Judge(170, "time:167")
+        for t in (14, 28, 43, 58):
+            j.feed_picture(t, 30.0, 0.2); j.feed_present(t, 1); j.feed_progress(t)
+        perf = [(t, "[psm] perf: fps=164.0 draws=82.0 dispatches=2.0 wall_ms=6.10") for t in range(15, 170, 2)]
+        self.ok(play(j, perf), W.DONE, 167, 168)
+
+    def test_metal_renderer_that_stops_presenting_still_stalls(self):
+        j = Judge(170, "time:167")
+        perf = [(t, "[psm] perf: fps=60.0 draws=1.0") for t in range(15, 60, 2)] + [(t, "some other line") for t in range(60, 170)]
+        self.ok(play(j, perf), W.STALL, 104, 105)
+        self.ok(play(Judge(170, "time:167"), perf[:22] + [(t, "[psm] perf: fps=0.0 draws=0.0") for t in range(60, 170)]), W.STALL, 102, 103)
+
+    def test_a_log_target_may_be_the_perf_line_itself(self):
+        self.ok(play(Judge(90, "log:draws=82"), [(20, pstat(5, 90, .1, 40)), (30, "[psm] perf: fps=60.0 draws=82.0")] + series(31, 90, 90, .1, 40)), W.DONE, 30, 31)
+
+    def dumps(self, j, times, luma=30.0, black=0.2):
+        for t in times:
+            j.feed_picture(t, luma, black); j.feed_present(t, 1); j.feed_progress(t)
+        j.dumps_done = True
+        return j
+
+    def test_dumps_that_ran_out_are_not_a_stall(self):
+        # no present signal is left: a process that writes its log or computes is alive, one that does neither is not
+        said = [(t, "a line") for t in range(60, 170, 5)]
+        self.ok(play(self.dumps(Judge(170, "time:167"), (14, 58)), said), W.DONE, 167, 168)
+        self.ok(play(self.dumps(Judge(170, "time:167"), (14, 58)), [], cpu=1.5), W.DONE, 167, 168)
+        self.ok(play(self.dumps(Judge(170, "time:167"), (14, 58)), []), W.STALL, 103, 104)
+
+    def test_a_last_dump_that_was_black_is_not_a_black_screen(self):
+        self.ok(play(self.dumps(Judge(170, "time:167"), (14, 58), 2.0, 0.99), [], cpu=1.5), W.DONE, 167, 168)
+        j = Judge(170, "time:167")                                      # ... but with more dumps to come it is
+        for t in (14, 58): j.feed_picture(t, 2.0, 0.99); j.feed_present(t, 1); j.feed_progress(t)
+        self.ok(play(j, [], cpu=1.5), W.BLACK, 54, 99)
+
+    def test_a_counter_that_freezes_stalls_whatever_the_dumps(self):
+        j = self.dumps(Judge(170, "time:167"), (14, 58)); j.feed_present(58, 900)
+        self.ok(play(j, [(t, "a line") for t in range(60, 170, 5)], cpu=1.5), W.STALL, 103, 104)
+
+    def test_metal_shader_preparation_is_progress_while_its_count_goes_up(self):
+        for text in ("[psm] cache: preparing: %d of 900 before the game's first draw", "KYTY_EVENT: prepare-progress frame=0 t=1.0 phase=pipelines shaders=%d/900 pipelines=0/9 compute=0/9"):
+            card = [(t, text % (t * 5)) for t in range(10, 130, 5)]
+            self.ok(play(Judge(170, "first-present+10"), card + series(131, 170, 80, .2, 30)), W.DONE, 141, 143)
+            stuck = [(5, pstat(1, 80, .2, 30))] + [(t, text % min(t * 5, 200)) for t in range(10, 160, 5)]       # 200 of 900 from 40 s on
+            self.ok(play(Judge(170, "pic+150"), stuck), W.STALL, 85, 86)
+
+    def test_lines_of_another_log(self):
+        d = tempfile.mkdtemp(); out = os.path.join(d, "run.out")
+        s = W.Sources(os.path.join(d, "run.err"), d, also=[out]); self.assertEqual(s.more_lines(), [])
+        with open(out, "w") as f: f.write("a\nb")
+        self.assertEqual(s.more_lines(), ["a"])
+        with open(out, "a") as f: f.write("c\n")
+        self.assertEqual(s.more_lines(), ["bc"]); self.assertEqual(W.Sources(os.path.join(d, "run.err"), d).more_lines(), [])
+
+    def test_dump_cap(self):
+        self.assertEqual(W.dump_cap({"KYTY_DUMP_FRAMES": "4"}), 4)
+        for e in ({}, {"KYTY_DUMP_FRAMES": ""}, {"KYTY_DUMP_FRAMES": "0"}, {"KYTY_DUMP_FRAMES": "x"}):
+            self.assertIsNone(W.dump_cap(e))
+
     def test_presents_stop(self):
         self.ok(play(Judge(120, "log:NEVER+30"), series(30, 60, 80, .2, 30)), W.STALL, 103, 104)
 

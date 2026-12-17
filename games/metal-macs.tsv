@@ -1,0 +1,8 @@
+# games/metal-macs.tsv: the Macs on which a title was played on the Metal renderer and its picture was looked at. Read by games/game.py: the
+# condition `mac=tested` holds for a title on a Mac that a row covers. It is what a `renderer metal` row of a profile may ask for: a Mac
+# nobody tried starts with Vulkan (docs/renderers.md). Columns (TAB separated):
+#   mac<TAB>hardware conditions (games/schema.tsv, all must hold)<TAB>title ids with commas between them, or *<TAB>what was run there
+# A row names the macOS major version it was run on; a build that turned out wrong is left out with osbuild!=<build>.
+# Add a row only for a session you played; say what you saw. No title names.
+mac	hw=m4pro,os>=27,os<=27	PPSA21567,PPSA01325,PPSA19461	2026-12-11, 24 GB: a play session of 26 minutes (PPSA21567), one level each of the others
+mac	hw=m5pro,os>=27,os<=27	PPSA21567,PPSA01325,PPSA07631,PPSA19461,PPSA34056	2026-12-10 and 11, 24 GB: runs of one to three minutes in one to eleven levels each

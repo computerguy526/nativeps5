@@ -42,7 +42,6 @@ cache	kind=kyplst	dir=player	app_ver=01.000.000	cap_mb=3072	limit_mb=2688
 env	NPS5_GPU=kyty	gpu=kyty	back end selector word
 env	ASTROHYBRID_CACHE_TITLE_ID=PPSA34056	gpu=kyty	cache id: without it Kyty ignores the pipeline list ("no title id"), so the kyplst row replayed nothing
 env	KK_COMPILE_STATS=10	gpu=kyty	diagnostics: a "[kk-archive] stats" line every 10 s while the driver counters change (the shader gate reads it; as the other titles)
-env	NPS5_WINDOW_TITLE_NAME=Rayman	-	window title label
 env	NPS5_UNRESOLVED_RET0=1	-	bring-up: an import nobody implements returns 0 (and is reported) instead of aborting
 env	NPS5_CRASH_REGDUMP=1	-	bring-up: register dump on a guest crash
 env	NPS5_KYTY_OPTIN_ROUTES=1	gpu=kyty	bring-up: the 4 opt-in Kyty routes (GetPacketSize, JumpPatchSetTarget_0300, UpdatePrimState, VideoOutLatencyControlWaitBeforeInput); AnyPS5's LatencyControl starts its own present device (SIGBUS in ProbeImportWriteProtection, ry_b2)
@@ -113,7 +112,8 @@ env	KYTY_METALFX_UE_ROLES=color=cd72ea0ff64ae83c:6,depth=cd72ea0ff64ae83c:1,moti
 env	KYTY_METALFX_MV_SIGN=-1	gpu=kyty	motion vector sign of this game for the MetalFX scaler
 env	KYTY_METALFX_JITTER_SIGN=1	gpu=kyty	jitter sign of this game for the MetalFX scaler
 env	KYTY_SHARPEN=cas:0.4	gpu=kyty	contrast-adaptive sharpen after the MetalFX output (strength 0.4; the B10G11R11 variant)
-env	KYTY_PACER=30	gpu=kyty	frame pacer at 30 fps (USER 12-09: on by default for this title): 96-98 % of frames on 33.3 +-2 ms, judder RMS 11 / 7.8 -> 2.5 / 1.2 ms, game speed 1.000 (ryopt2 12-09; best12p row pacer). Off: --env KYTY_PACER=0
+env	KYTY_PACER=0	gpu=kyty	no 30 fps frame pacer: the title is capped at 60 fps instead (USER 12-14: uncapped it misbehaves; the pacer at 30 was the 12-09 default, ryopt2 12-09). Pacer 0 + KYTY_FPS_LIMIT_MILLI=60 as play_v2ray_rayman.sh
+env	KYTY_FPS_LIMIT_MILLI=60	gpu=kyty	USER rule (Rayman always capped at 60 fps, 12-14: "to avoid weird things happening" after an uncapped playtest at 33-61 fps): a fixed 60 fps cap on every renderer and display; uncapped only as a labelled measurement (--env KYTY_FPS_LIMIT_MILLI=0)
 env	NPS5_TICK_MAXDT=0x81c7928,0x743a760,0xa4,4,0xa0:2	-	the gameplay tick scheduler's frame clamp 2/60 -> 4/60 s (only after its vtable and accumulator mode match; the tick stays 1/60 s): game speed in gameplay 0.95-0.98 -> 1.00, walking 0.89 -> 0.98, frame rate unchanged (rypace 12-07; row tickclamp)
 env	KYTY_PIPELINE_ADOPT=1	gpu=kyty	the start replay hands its pipelines over instead of destroying them (as PPSA38500): with SKIP_PROBE + PREFETCH=0 0 skipped draws on three levels (was 10-153) and 0 compile hitches (ryjournal 12-09 rj3-rj5)
 env	KYTY_PIPELINE_SKIP_PROBE=1	gpu=kyty	a skipped draw probes the replay's pipelines first (ryjournal 12-09, with KYTY_PIPELINE_ADOPT)
@@ -129,6 +129,20 @@ env	KYTY_CS_INPUT_FILL_UNLESS_WRITTEN_HOLD=60	gpu=kyty	the stand-in fill stays o
 # ---- 2026-12-11 white vertical light bars (invaded castle level): the game clears the HTILE of the sun shadow map to 1.0 and expands it with one draw
 # (DEPTH_COMPRESS_DISABLE, depth and stencil tests off); that draw has no depth target without this switch, so the map reads 0 and the lit part shows as bars.
 env	KYTY_DEPTH_COMPRESS_DISABLE_BIND=1	gpu=kyty	a draw that only expands a cleared depth target runs: the stand-in sun shadow map of levels without sun reads "lit" and not "0" (the white light bars of the invaded castle level are gone)
+# ---- v1.5.3 candidates, OFF (delete the leading "#off " to switch a row on; all wait for the walking rehearsal and the owner's look).
+# They need the v1.5.3 Kyty line. One launcher turns all of them on at once (work/rayspeed/play_rayman_v153.sh, local).
+#off env	KYTY_BDA_FENCE_WALK=1	gpu=kyty	the skinning programs' write fence from the frame's own job list: no GPU drain (M4 Pro, 2026-12-11, live A-B-A-B: dragon ride 33.3 -> 28.1 ms, TNT3 invaded 35.2 -> 32.8; drain 7-9 -> 0 ms per frame; TDS2 with KYTY_BDA_FENCE_EXACT=verify: 6,404 settles, 0 differences); only felt above the 30 fps pacer; not seen yet: walking
+#off env	KYTY_BDA_FENCE_WALK_RULES=b809f98b6917afc1+3370034729586756:1,0,1,76,4	gpu=kyty	the two skinning programs the walk acts on, and where they find their descriptors (read in their code); goes with the row above
+#off env	KYTY_CS_INPUT_FILL_UNLESS_WRITTEN_BY=036f656da3aa5839,1723bd4600f2d400,267a62da6a8a8292,37aa82f8e8fee608,3cd436205fea53ae,43540a3aa02c6cb9,4ecf30bea17d17fa,5253f0521aaffdda,58fd132e326ec2f4,594e11a8fc06ded6,6500a3cc3dd85788,689296b47230796b,713c3fb5a8e57ea8,771b4ecbe10d21c2,7cf207839f5b9617,7e9afddb98452ecb,8dc5ac96c5b25dec,8dc995673d278f96,91d7b0da5a6b4927,968e1bbfe340267c,9f0c3d105e066002,b10f36b8a83d882e,bbe112a659686e17,bedf35496c77c854,bffacca780be0a36,ce66d9d5310778aa,d026b3761e1c836f,d1d82f8f6ba00e59,d8b1c988b894b642,d945772dbbfe910d,dd33f6c6a70a1e56,ec8b89985a9eb3bd,f13ab56df4152fdc,e2e5d3d7510d7bc4,22e0aa9687a6fd9b,9dc2337022e5b487,61477bd83d759bfb,fcf0c11d4fa03d9e,fb686a963ddb9f81	gpu=kyty	takes the place of the row with this word above (delete that one): + five of the game's own fog programs, whose fog our teal stand-in overwrote (TNT2, TNT2 invaded, TNT7, OMX7, FLM10). All five or none: with 22e0aa96 alone the teal pulses
+#off env	KYTY_GI_STANDIN=4360d3c46a990139:13:26.6:0.40:6.02:6.02:0:60	gpu=kyty	the indirect-light fill may differ per level (floor = cap: levels with an ambient probe keep today's fill exactly); the next three rows go with it
+#off env	KYTY_GI_STANDIN_TARGETS=2e55ee1d616fab97:9,61a61b1015daf34b:13,a611ec53bad34a00:8,4360d3c46a990139:11	gpu=kyty	the four fills of KYTY_CS_INPUT_FILL above it acts on
+#off env	KYTY_GI_STANDIN_NOSIGNAL=0.5	gpu=kyty	the fill on levels without an ambient probe (TNT2 invaded mean 64 -> 16, the real game 19; TNT7 90 -> 38)
+#off env	KYTY_GI_STANDIN_NOSIGNAL_CS=22e0aa9687a6fd9b	gpu=kyty	and on levels that run this fog program (TNT2 keeps a left-over probe, so the rule above misses it); watch for a jump to bright where the program stops for over 120 frames
+#off env	KK_MSL_COMPRESS=1	-	memory: smaller Metal source (the next three rows go with it). All four, dragon ride, 2026-12-11: footprint 13.4 -> 10.4 GB at the same 120 s, driver cache file 1,597 -> 358 MB, 0 compiles; the first session with them still reads the old file (11.1 GB) and packs it at its save
+#off env	KYTY_DRIVER_CACHE_PERSIST_MAP=1	gpu=kyty	memory: the driver cache file stays a read-only mapping that KosmicKrisp borrows
+#off env	KK_SPIRV_COMPRESS=2	gpu=kyty	memory: shader-module SPIR-V packed in a per-process spill file
+#off env	KYTY_PIPELINE_CACHE_RELEASE=1	gpu=kyty	memory: the translated programs (programs.bin, 0.5 GB) are read from their file too
+#off env	NPS5_APR_PARALLEL=1	-	levels open with scenery still arriving (2026-12-11): the game's file reads run four at a time instead of one (64 KB reads on a USB disk 105 -> 374 MB/s, 256 KB 285 -> 410); needs the v1.5.3 translator line; waits for the run of a level opening
 env_forbidden	KYTY_EOP_TIMESTAMPS=gpu	Metal counter heaps kernel-panicked the Mac
 
 # ---- Facts ----
@@ -139,3 +153,67 @@ fact.kyty_route	129 of 129 seam exports bound with NPS5_KYTY_OPTIN_ROUTES=1 on a
 fact.warm_cache	cold start: first compile-idle at 68 s (243 builds); warm journal: 7 s, flips 28 -> 300-400 in the same 150 s
 fact.shaders	shader codes sit raw (AGC ELF) in 4 data archives, about 12,300 distinct; the list locates them by footer (export --scan); 2 are in the eboot
 fact.footprint_gb	13.2-13.7 in 150 s bring-up runs (cold Metal caches)
+
+# ---- the Metal renderer (docs/renderers.md): who may choose it, what a start uses, and every word it is played with
+metal_renderer	open	-	experimental. The GPU stopped answering once, on an M4 Pro; if that happens, the game ends
+renderer	metal	-	v2.0 ships the Metal renderer only (USER 2026-12-14): Metal is this title's default
+env	NPS5_KYTY_PSM=1	gpu=kyty,renderer=metal	names the renderer for scripts and logs
+env	NPS5_PSM_PLAY=1	gpu=kyty,renderer=metal	the library's preset for play; every word of it is a row here, so that all it adds is that nothing turns the GPU guard off
+env	NPS5_PSM_GUARD_ON=1	gpu=kyty,renderer=metal	the GPU guard: a GPU that stops answering ends the game, not the Mac's screen
+env	NPS5_PSM_NATIVE_MESH_INDIRECT=0	gpu=kyty,renderer=metal	mesh draws whose counts the GPU writes are looked at first (the other way stalled the GPU in some levels)
+env	NPS5_PSM_LIST=1	gpu=kyty,renderer=metal	the title's pipeline list is built before the game's first draw
+env	NPS5_PSM_LABELS=auto	gpu=kyty,renderer=metal	the game hears that work is done when it is, without a command buffer for each
+env	NPS5_PSM_LINK=1	gpu=kyty,renderer=metal	vertex outputs that no pixel program reads are left out
+env	NPS5_PSM_BINDLESS=profile	gpu=kyty,renderer=metal	images bound through tables, where this profile has KYTY_BINDLESS=1
+env	NPS5_PSM_LODSTATS=1	gpu=kyty,renderer=metal	texture streaming gets its answers (KYTY_LOD_STATS_MODE=gpu): full texture detail
+env	NPS5_PSM_FRAME_DONE=1	gpu=kyty,renderer=metal	the game does not write over a frame that the GPU still reads
+env	NPS5_PSM_TOUCHED=1	gpu=kyty,renderer=metal	tables that shaders write are not read one submission old
+env	KYTY_MACOS_MENUBAR=1	gpu=kyty,renderer=metal	the Graphics menu, which turns MetalFX off and on while playing
+env	NPS5_PSM_FAST=1	gpu=kyty,renderer=metal	the twelve speed words below in one; each is said as well
+env	NPS5_PSM_THREADS=2	gpu=kyty,renderer=metal	draws are recorded on a thread of their own
+env	NPS5_PSM_SRT_BATCH=1	gpu=kyty,renderer=metal	a program's tables are read in runs
+env	NPS5_PSM_VS_RESET=1	gpu=kyty,renderer=metal	vertex inputs are cleared only as far as they were filled
+env	NPS5_PSM_CODE_HASH=1	gpu=kyty,renderer=metal	program code is hashed again only after a write
+env	NPS5_PSM_QUICK_RESOLVE=1	gpu=kyty,renderer=metal	an address is looked for first where the last one was
+env	NPS5_PSM_QUICK_BIND=1	gpu=kyty,renderer=metal	the texture a descriptor was last
+env	NPS5_PSM_BIND_MEMO=1	gpu=kyty,renderer=metal	what a stage bound last
+env	NPS5_PSM_VERTEX_WAIT=3	gpu=kyty,renderer=metal	a vertex stage waits only for what it reads
+env	NPS5_PSM_SHADER_OPT=12591	gpu=kyty,renderer=metal	cheaper vertex programs; another value builds every shader again
+env	NPS5_PSM_DEPTH_FEEDBACK=1	gpu=kyty,renderer=metal	a pass goes on when its depth is sampled
+env	NPS5_PSM_FLUSH_HOLD=3	gpu=kyty,renderer=metal	fewer command buffers
+env	NPS5_PSM_MESH_RESTART=1	gpu=kyty,renderer=metal	strips with restart markers
+env	NPS5_PSM_PACING=1	gpu=kyty,renderer=metal	kept as tested (play_v2ray_rayman.sh runs it with KYTY_PACER=0 and the 60 fps cap): with the pacer off it has no interval to keep
+env	KYTY_DMA_PREFAULT_BASES_KB=16384	gpu=kyty,renderer=metal	memory behind the pointers a compute program is handed is there before it runs (against exploding figures; its cost is not measured)
+env	KYTY_BDA_FAULT_NEIGHBOURS_KB=4096	gpu=kyty,renderer=metal	and a page that a shader met missing brings its neighbours
+env	NPS5_PSM_CLEAR_OWN=1	gpu=kyty,renderer=metal	a fast clear of an image that shares its memory with one of another size is made into its own texture when it is sampled (the menu's blur, the forest of one level black every second frame)
+env	KYTY_METALFX_AUTO_EXPOSURE=1	gpu=kyty,renderer=metal	MetalFX measures the exposure itself, as with the Vulkan renderer, where it is the default (without it: water and the menu blown out)
+env	KYTY_DEPTH_COMPRESS_DISABLE_BIND=1	gpu=kyty,renderer=metal	a draw that only expands a cleared depth target runs: the sun shadow map is no longer left empty (the castle level's white column; proven with the Vulkan renderer, psm_depth_bind_test)
+env	KYTY_CS_INPUT_FILL_UNLESS_WRITTEN_BY=036f656da3aa5839,1723bd4600f2d400,267a62da6a8a8292,37aa82f8e8fee608,3cd436205fea53ae,43540a3aa02c6cb9,4ecf30bea17d17fa,5253f0521aaffdda,58fd132e326ec2f4,594e11a8fc06ded6,6500a3cc3dd85788,689296b47230796b,713c3fb5a8e57ea8,771b4ecbe10d21c2,7cf207839f5b9617,7e9afddb98452ecb,8dc5ac96c5b25dec,8dc995673d278f96,91d7b0da5a6b4927,968e1bbfe340267c,9f0c3d105e066002,b10f36b8a83d882e,bbe112a659686e17,bedf35496c77c854,bffacca780be0a36,ce66d9d5310778aa,d026b3761e1c836f,d1d82f8f6ba00e59,d8b1c988b894b642,d945772dbbfe910d,dd33f6c6a70a1e56,ec8b89985a9eb3bd,f13ab56df4152fdc,e2e5d3d7510d7bc4,22e0aa9687a6fd9b,9dc2337022e5b487,61477bd83d759bfb,fcf0c11d4fa03d9e,fb686a963ddb9f81	gpu=kyty,renderer=metal	the v1.5.3 candidate above: all of the game's own fog programs, so that the stand-in fog never covers theirs
+env	KYTY_GI_STANDIN=4360d3c46a990139:13:26.6:0.40:6.02:6.02:0:60	gpu=kyty,renderer=metal	the v1.5.3 candidate above (the indirect-light fill may differ per level), with the next three
+env	KYTY_GI_STANDIN_TARGETS=2e55ee1d616fab97:9,61a61b1015daf34b:13,a611ec53bad34a00:8,4360d3c46a990139:11	gpu=kyty,renderer=metal	the fills it acts on
+env	KYTY_GI_STANDIN_NOSIGNAL=0.5	gpu=kyty,renderer=metal	the fill on levels without an ambient probe
+env	KYTY_GI_STANDIN_NOSIGNAL_CS=22e0aa9687a6fd9b	gpu=kyty,renderer=metal	and on levels that run this fog program
+env	MallocLargeCache=0	gpu=kyty,renderer=metal	freed large blocks of memory go back to macOS at once: about 260 MB less in one level, the same speed (with Vulkan only where a row above says so)
+
+# syncfix 12-13 (v2rc3): Kyty's GPU-feeding threads at real-time priority; the command-processor sequencer parks instead of spinning
+env	NPS5_QOS_GPU=rt	gpu=kyty,renderer=metal	the GPU-feeding threads run at real-time priority, as ASTRO, Playroom and SAROS (syncfix 12-13, laptop M4 Pro, 1-1 Lums: 43.7-44.7 -> 48.5-49.5 fps with the two words below, 3 of 3 runs above both bases; Kyty's threads ran at 31, below the game's 37)
+env	KYTY_SPIN_RELAX=pause	gpu=kyty,renderer=metal	only together with KYTY_CP_SEQ_SPIN_US=0: the sequencer's short waits park after a CPU pause instead of 64 yield calls (syncfix 12-13: -0.35 core, same fps; pause alone is a loss, playbook row 146)
+env	KYTY_CP_SEQ_SPIN_US=0	gpu=kyty,renderer=metal	with KYTY_SPIN_RELAX=pause: the sequencer parks at once (syncfix 12-13: kyty:CpSequencer 64-69 -> 38-43 % of a core, fps unchanged)
+env	NPS5_PSM_META_LAST_WRITE=1	gpu=kyty,renderer=metal	a compression range that changes kind is cleared by its newest write: no black frame every second frame in one of the two start layouts (presentfix 12-13, b1: 197/400 -> 0/400 black frames); needs Kyty 3d7c9661f (psm-v2rc3), an older library ignores it
+env	NPS5_PSM_ADAPT_OUTPUTS=1	gpu=kyty,renderer=metal	a pixel function whose outputs have another numeric class than the attachment (uint4 into RG11B10Float) is adapted instead of refused by Metal: the shipped list's 57 pipelines 'refused by Metal' build (rayadapt 12-14: 30 pipeline failures -> 0, prepared 8525 of 8542; RC prepare without it: not built 58 = 57 refused + 1 not in the game files); needs a psm library with the word (Kyty 2b0a6bc83, in the v2.0 line)
+env	NPS5_PSM_PROVEN_FILL_TAKES_IMAGES=2	gpu=kyty,renderer=metal	a proven fill also takes image ranges (rayflick v3 flicker fix); in every USER Rayman psm playtest script psm4-psm8 and the b1 rig, absent from the RC profile (USER 12-16: black landing/pops, wrong shadows)
+env	NPS5_PSM_META_OVER_FILL=1	gpu=kyty,renderer=metal	metadata written over a fill is taken as the image's own clear/compression state; USER psm5-psm8 playtest word and b1 rig word, absent from the RC profile
+env	NPS5_PSM_META_KIND_KEEP=1	gpu=kyty,renderer=metal	a compression range that changes kind keeps its armed clear (without it the layer gets no clear: rayflick4 dark frames in L1 come back); the META_LAST_WRITE row needs it for its L1 sequence
+env	NPS5_PSM_PREPARE_WARM_HOLD=1	gpu=kyty,renderer=metal	the first session after nps5 cache prepare waits for the list too while the journal names no scene yet (the ASTRO row's cause, astrolist 12-13: a fresh home built the list's items live at the start without it); Rayman RC smoke after a prepare built 40 live (26 shaders, 14 pipelines)
+env	KEEL_CP_WAIT_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP_CARRY_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; Rayman TNT1 b1 A/B at cap 60: 59.3 -> 59.9 fps, p99 23.0 -> 17.1 ms, CPU 293 -> 257 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_rayman)
+env	KEEL_CP_DRAW_STAGE=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; Rayman TNT1 b1 A/B at cap 60: 59.3 -> 59.9 fps, p99 23.0 -> 17.1 ms, CPU 293 -> 257 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_rayman)
+env	KEEL_CP_FLUSH_ASK=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; Rayman TNT1 b1 A/B at cap 60: 59.3 -> 59.9 fps, p99 23.0 -> 17.1 ms, CPU 293 -> 257 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_rayman)
+env	KEEL_CP_SLICE_DRAIN=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; Rayman TNT1 b1 A/B at cap 60: 59.3 -> 59.9 fps, p99 23.0 -> 17.1 ms, CPU 293 -> 257 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_rayman)
+env	KEEL_CP_WAIT_NOW=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; Rayman TNT1 b1 A/B at cap 60: 59.3 -> 59.9 fps, p99 23.0 -> 17.1 ms, CPU 293 -> 257 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_rayman)
+env	KEEL_CP_WAKE_PARITY=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; Rayman TNT1 b1 A/B at cap 60: 59.3 -> 59.9 fps, p99 23.0 -> 17.1 ms, CPU 293 -> 257 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_rayman)
+env	KEEL_PAD=1	gpu=kyty,runtime=keel	Keel event-driven pad publish (USER 12-15: ASTRO DualSense playtests 'working great'; box 3 v20pad vn_ry_on/off (cap 60, cold fresh home): 200/200 edges both arms, relay event-driven on, no crash, NaN 0; both arms rc 89 on cold live builds (rig, not pad); USER pad check owed in the laptop playtest; needs the KEEL_PAD AnyPS5 libnps5_gpu, anyps5-rc-pad)
+env	KYTY_CFG_BREAK_MERGE=1	gpu=kyty	shader CFG structuring: a break-merge shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; cfgfix-reach: 0 of 180 Sparta and 0 of 427/1728 ASTRO stages changed)
+env	KYTY_CFG_SKIP_ROUTE=1	gpu=kyty	shader CFG structuring: a skip-route shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; same reach result as KYTY_CFG_BREAK_MERGE)
+env	NPS5_PSM_GROW_KEEPS_WRITTEN=1	gpu=kyty,renderer=metal	a GPU-written image that grows (a cube whose first face was drawn) keeps what the GPU drew: fixes the coloured edges 2-3 s after the Creepy Castle level starts (Kyty 12cf9d845; tnt2edges 12-14 sheet); needs the v2rc4 library

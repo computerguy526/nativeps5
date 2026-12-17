@@ -92,6 +92,15 @@ class CheckTests(Base):
             errs, _ = self.check(game_tsv=GAME + row)
             self.assertEqual(errs == [], ok, (row, errs))
 
+    def test_cache_code_forms(self):
+        # the second colour-export form of a Unity title's pixel shaders in its code store: `all` only, and only with code=unity
+        U = "cache\tkind=kyplst\tdir=player\tcode=unity\tapp_ver=01.001\n"
+        for row, ok in ((U, True), (U.replace("code=unity", "code=unity\tcode_forms=all"), True),
+                        (U.replace("code=unity", "code=unity\tcode_forms=some"), False),
+                        ("cache\tkind=kyplst\tcode_forms=all\n", False)):
+            errs, _ = self.check(game_tsv=GAME + row)
+            self.assertEqual(errs == [], ok, (row, errs))
+
     UE5 = "ue5\tdecoder=0x926510\tfp=1f82e44a65371db3\tabi=oodlelz14\n"
     UE5C = "cache\tkind=kyplst\tdir=player\tcode=ue5\tapp_ver=01.001\tlimit_mb=448\n"
     UE5ENV = ("env\tNPS5_UECVAR_SET=g.TimeoutForBlockOnRenderFence=1800000\t-\tfence\n" "env\tNPS5_UECVAR_SET_FOR=100000\t-\tkeep applied\n"
@@ -143,11 +152,18 @@ class CheckTests(Base):
             self.assertEqual(game.check_profile(p, self.schema)[0], [], tid)
         self.assertIn("NPS5_UECVAR_LIST", [r[0] for r in game.Profile(os.path.join(game.REPO, "games", "PPSA24096")).get("env_advised")])
 
-    def test_cronos_cache_row_is_the_journal_cache_until_a_list_ships(self):
+    def test_sparta_is_locked_at_60_fps(self):
+        p = game.Profile(os.path.join(game.REPO, "games", "PPSA28997"))
+        envs = [r[0] for r in p.get("env")]
+        self.assertIn("KYTY_FPS_LIMIT_MILLI=60", envs)
+        self.assertFalse([e for e in envs if e.startswith("KYTY_FPS_LIMIT_MILLI=") and e != "KYTY_FPS_LIMIT_MILLI=60"])
+        self.assertEqual(game.check_profile(p, self.schema)[0], [])
+
+    def test_cronos_cache_row_is_the_journal_cache_with_a_preliminary_list(self):
         # M3 (decision: keep): Cronos is a code=ue5 journal cache (kyplst + dir=player), not kind=none; its footprint is a WP8 check
         c = game.Profile(os.path.join(game.REPO, "games", "PPSA24096"))
         self.assertEqual(c.one("cache"), "kind=kyplst\tdir=player\tcode=ue5\tapp_ver=01.010.000\tlimit_mb=896")
-        self.assertFalse(os.path.exists(os.path.join(game.REPO, "games", "PPSA24096", "pipelines.kyplst")))
+        self.assertTrue(os.path.exists(os.path.join(game.REPO, "games", "PPSA24096", "pipelines.kyplst")))      # the preliminary UE5 warm list (r4)
 
     def test_saros_cache_rows(self):
         p = game.Profile(os.path.join(game.REPO, "games", "PPSA07631"))
@@ -156,7 +172,7 @@ class CheckTests(Base):
         self.assertTrue([r for r in p.get("env") if r[0].startswith("NPS5_UECVAR_SET=") and "g.TimeoutForBlockOnRenderFence=1800000" in r[0]])
         c = game.Profile(os.path.join(game.REPO, "games", "PPSA24096"))
         self.assertEqual(c.one("ue5"), "decoder=0x6ea51c0\tfp=de94b558d54b8f29\tabi=oodlelz14")
-        self.assertIn("NPS5_UECVAR_SET=g.TimeoutForBlockOnRenderFence=1800000", [r[0] for r in c.get("env")])
+        self.assertTrue([r for r in c.get("env") if r[0].startswith("NPS5_UECVAR_SET=") and "g.TimeoutForBlockOnRenderFence=1800000" in r[0]])
         rows = {r[0] for r in p.get("env")}
         for w in ("ASTROHYBRID_CACHE_TITLE_ID=PPSA07631", "KYTY_PIPELINE_CACHE_SAVE_INTERVAL_S=300", "KYTY_PIPELINE_CACHE_SAVE_QUIET_S=5",
                   "KYTY_PIPELINE_CACHE_SAVE_MIN_NEW=64", "KYTY_PIPELINE_CACHE_SAVE_ON_TERM=1"):
@@ -403,15 +419,39 @@ class SpartaCronosProfileTests(unittest.TestCase):
 
     def test_sparta_switches_registered(self):
         reg = {l.split("\t")[0] for l in open(os.path.join(game.REPO, "docs", "env_switches.tsv")).read().splitlines()}
-        d = self.compose("PPSA28997")
-        for k in ("NPS5_WINDOW_TITLE_NAME", "NPS5_SELF_MEM_LIMIT_MB", "KYTY_PIPELINE_FAST_FIRST", "KYTY_EOP_TIMESTAMPS", "NPS5_VQ_RESERVED_UNCOMMITTED", "NPS5_PRX_ENTRY_ARGS", "NPS5_PTHREAD_ATTR_REAL", "NPS5_UMTX_OP", "NPS5_SAVEDATA_PREPARE_RW", "NPS5_AVPLAYER_UNITY", "NPS5_ACM_CONTEXT_OK"):
+        p = game.Profile(os.path.join(game.REPO, "games", "PPSA28997"))
+        d = {k: v for k, v, _ in game.compose_env(p, hw=game.hwlib().parse_spec("m4pro-24g"))}   # the guard row is for 24 GB Macs and up
+        for k in ("NPS5_SELF_MEM_LIMIT_MB", "KYTY_PIPELINE_FAST_FIRST", "KYTY_EOP_TIMESTAMPS", "NPS5_VQ_RESERVED_UNCOMMITTED", "NPS5_PRX_ENTRY_ARGS", "NPS5_PTHREAD_ATTR_REAL", "NPS5_UMTX_OP", "NPS5_SAVEDATA_PREPARE_RW", "NPS5_AVPLAYER_UNITY", "NPS5_ACM_CONTEXT_OK", "NPS5_AVPLAYER_JUMP_EVENT"):
             self.assertIn(k, d)
             self.assertIn(k, reg, k)
 
-    def test_sparta_cache_row_is_the_journal_cache(self):
-        # kind=none kept no cache between launches (every start recompiled); journal = stable per-player dir
+    def test_sparta_guard_row_is_for_24gb_macs(self):
+        # the project default 17408 only where it fits (ram>=24, as SHINOBI's): a fixed row is refused on a 16 GB Mac (b1titles 12-13)
+        guard = [l.split("\t") for l in open(os.path.join(game.REPO, "games", "PPSA28997", "game.tsv")).read().splitlines()
+                 if l.startswith("env\tNPS5_SELF_MEM_LIMIT_MB=")]
+        self.assertEqual([(g[1], g[2]) for g in guard], [("NPS5_SELF_MEM_LIMIT_MB=17408", "gpu=kyty,ram>=24")])
+        self.assertNotEqual([(g[1], g[2]) for g in guard], [("NPS5_SELF_MEM_LIMIT_MB=17408", "gpu=kyty")])   # negative control: the old row
         p = game.Profile(os.path.join(game.REPO, "games", "PPSA28997"))
-        self.assertEqual((p.one("cache", "") or "").split(), ["kind=journal"])
+        on16 = {k: v for k, v, _ in game.compose_env(p, hw=game.hwlib().parse_spec("m4-16g"))}
+        on24 = {k: v for k, v, _ in game.compose_env(p, hw=game.hwlib().parse_spec("m4pro-24g"))}
+        self.assertNotEqual(on16.get("NPS5_SELF_MEM_LIMIT_MB"), "17408")    # 16 GB: not the fixed row (refused there)
+        self.assertEqual(on24.get("NPS5_SELF_MEM_LIMIT_MB"), "17408")
+
+    def test_sparta_jump_event_is_this_titles_alone(self):
+        # the AvPlayer jump-complete event (the Unity player's seek waits 15 s for it): on for PPSA28997, named by no other title's rows
+        self.assertEqual(self.compose("PPSA28997")["NPS5_AVPLAYER_JUMP_EVENT"], "1")
+        for tid in sorted(os.listdir(os.path.join(game.REPO, "games"))):
+            f = os.path.join(game.REPO, "games", tid, "game.tsv")
+            if tid != "PPSA28997" and os.path.isfile(f):
+                self.assertNotIn("NPS5_AVPLAYER_JUMP_EVENT", open(f).read(), tid)
+
+    def test_sparta_cache_row_is_the_list_cache(self):
+        # the shipped list (pipelines.kyplst) + a stable per-player dir; code=unity: runtime shaders from the player's own code store
+        p = game.Profile(os.path.join(game.REPO, "games", "PPSA28997"))
+        self.assertEqual((p.one("cache", "") or "").split(), ["kind=kyplst", "dir=player", "code=unity", "code_forms=all", "app_ver=01.008.001"])
+        # code_forms=all is this title's alone (its boot draws one second-form pixel program); the other Unity title's store stays as it was
+        self.assertNotIn("code_forms=all", (game.Profile(os.path.join(game.REPO, "games", "PPSA19461")).one("cache", "") or "").split())
+        self.assertTrue(os.path.isfile(os.path.join(game.REPO, "games", "PPSA28997", "pipelines.kyplst.verified")))
 
     def test_sparta_pad_script_has_no_semicolon_in_comments(self):
         # a ';' inside a vpad comment made the pad parser reject the whole script (v1.4.4)
@@ -527,6 +567,16 @@ class PlayroomRayTracingTests(unittest.TestCase):
                     self.assertNotIn("KYTY_RT_HW", self.env(tid, gpu), (tid, gpu))
                     self.assertNotIn("KK_RAYTRACING", self.env(tid, gpu), (tid, gpu))
 
+    def test_nan_bits_on_kyty_here_only(self):
+        # KosmicKrisp 0053 (2026-12-10): the hub's light probes need a marker constant to keep its bits. It changes shader text, so only
+        # the title it was checked in turns it on; every other title keeps its text, its Metal rows' keys and its libraries
+        self.assertEqual(self.env("PPSA01325", "kyty").get("KK_NAN_BITS"), "1")
+        self.assertNotIn("KK_NAN_BITS", self.env("PPSA01325", "anyps5"))
+        for tid in sorted(os.listdir(os.path.join(game.REPO, "games"))):
+            if tid != "PPSA01325" and os.path.isfile(os.path.join(game.REPO, "games", tid, "game.tsv")):
+                for gpu in ("kyty", "anyps5"):
+                    self.assertNotIn("KK_NAN_BITS", self.env(tid, gpu), (tid, gpu))
+
     def test_start_scene_needs_no_save(self):
         p = game.Profile(os.path.join(game.REPO, "games", "PPSA01325"))
         row = game.scene_lookup(p.scenes(), "start")
@@ -546,6 +596,7 @@ class PlayroomRayTracingTests(unittest.TestCase):
         with open(os.path.join(game.REPO, "games", "PPSA01325", "promotions.tsv")) as f:
             rows = [l.rstrip("\n").split("\t") for l in f if l.startswith("PPSA01325\t")]
         self.assertIn(("KYTY_RT_HW=1", "KEEP"), [(r[1], r[2]) for r in rows])
+        self.assertIn(("KK_NAN_BITS=1", "KEEP"), [(r[1], r[2]) for r in rows])
 
 
 class Ppsa34056ProfileTests(unittest.TestCase):
@@ -565,7 +616,7 @@ class Ppsa34056ProfileTests(unittest.TestCase):
         "KYTY_BDA_FENCE_EXACT": "1", "KYTY_FAULT_HOST_READBACK": "1", "KYTY_BDA_FENCE_HISTORY": "8", "KYTY_UNMAP_HOST_READBACK": "3",
         "KYTY_WRITE_RANGE_GATHER": "1", "KYTY_WRITE_RANGE_GATHER_EXACT_TAIL": "1", "KYTY_WRITE_RANGE_GATHER_SHADERS": "767501249fd1c77a",
         "NPS5_KK_RESIDENCY_LOCK": "1", "KYTY_STENCIL_WRITE_PARTIAL": "1", "KYTY_COPY_SLICES": "1",
-        "KYTY_TEXCACHE_OVERLAP_RESOLVE": "1", "KYTY_BACK_ADDRESS_BASES": "1", "KYTY_PACER": "30",
+        "KYTY_TEXCACHE_OVERLAP_RESOLVE": "1", "KYTY_BACK_ADDRESS_BASES": "1", "KYTY_PACER": "0",
         "KYTY_STENCIL_RECORD_TO_TARGET": "1", "NPS5_DMEM_FASTMAP": "1", "KYTY_UNMAP_DRAIN_SKIP": "1", "NPS5_RY_VP9_HOST": "vt",
         "KYTY_PIPELINE_ADOPT": "1", "KYTY_PIPELINE_SKIP_PROBE": "1", "KYTY_PIPELINE_PREFETCH": "0",
         "NPS5_RY_FOG_INJECT": "-CUSTOM_SW,-CUSTOM_SW_POINT,+BOX32@0x77f18c9,+CACHE_INDOOR@0x77f1a6d",
@@ -709,6 +760,13 @@ class Ppsa34056ProfileTests(unittest.TestCase):
             if k.startswith("KYTY_"):
                 self.assertNotIn(k, a, k)
 
+    def test_rayman_is_capped_at_60_with_the_pacer_off(self):
+        """USER 12-14: Rayman always runs at a 60 fps cap (KYTY_FPS_LIMIT_MILLI=60, KYTY_PACER=0); the 30 fps pacer is gone."""
+        p = game.Profile(*game.find_all({})["PPSA34056"][0])
+        for r in ("metal", "vulkan"):
+            e = {k: v for k, v, _ in game.compose_env(p, renderer=r)}
+            self.assertEqual((e.get("KYTY_FPS_LIMIT_MILLI"), e.get("KYTY_PACER")), ("60", "0"), r)
+
     def test_other_titles_do_not_name_the_bring_up_words(self):
         # words that existed before the bring-up and that other titles set with their own evidence
         shared = {"NPS5_KK_RESIDENCY_LOCK", "KYTY_PIPELINE_PREFETCH", "KYTY_UNMAP_DRAIN_SKIP", "KYTY_FAULT_HOST_READBACK",
@@ -717,6 +775,8 @@ class Ppsa34056ProfileTests(unittest.TestCase):
             if tid == self.TID or not os.path.isfile(os.path.join(game.REPO, "games", tid, "game.tsv")):
                 continue
             text = open(os.path.join(game.REPO, "games", tid, "game.tsv")).read()
+            # (rows of the Metal renderer have their own evidence and register rows, and no Vulkan start gets them: tests/test_renderer.py)
+            text = "\n".join(l for l in text.split("\n") if "\tgpu=kyty,renderer=metal\t" not in l)
             for k in self.RIG:
                 if k == "KYTY_PACER" and tid == "PPSA19461":      # the frame pacer at 60 fps is that title's own default (USER 12-10)
                     continue
@@ -953,7 +1013,8 @@ class FoliageTableTests(Base):
 
     def test_good_rows(self):
         self.assertEqual(self.table("# c\nstill\t*\t00000000000000c1\t-\t196,200\nstill\tlvl_a\t00000000000000c2\t00000000000000d2\t8\t3f800000\n"
-                                    "fast\t*\t00000000000000c1\t-\tnostore,1w=0x,2x=0y\n"), [])
+                                    "fast\t*\t00000000000000c1\t-\tnostore,1w=0x,2x=0y\n"
+                                    "steps\t*\t00000000000000c1\t-\t92\nsteps\t*\t00000000000000c2\t-\t92\t80\n"), [])
 
     def test_bad_rows(self):
         bad = self.table("thin\t*\t00000000000000c1\t-\t196\n"            # removed kind
@@ -962,8 +1023,13 @@ class FoliageTableTests(Base):
                          "still\t*\t00000000000000c1\t-\t4,8,12,16,20\n"   # five pins
                          "fast\t*\t00000000000000c1\tzz\tnostore\n"        # bad pixel program
                          "fast\t*\t00000000000000c1\t-\tdrop\n"            # unknown op
-                         "fast\t../x\t00000000000000c1\t-\tnostore\n")     # bad scene
-        self.assertEqual(len(bad), 7, bad)
+                         "fast\t../x\t00000000000000c1\t-\tnostore\n"      # bad scene
+                         "steps\t*\t00000000000000c1\t-\t93\n"            # not dword aligned
+                         "steps\t*\t00000000000000c1\t-\t92,96\n"         # two offsets
+                         "steps\t*\t00000000000000c1\t-\t92\t1\n"         # the factor not dword aligned
+                         "steps\t*\t00000000000000c1\t-\t92\t92\n"        # the same dword twice
+                         "steps\t*\t00000000000000c1\t-\t92\t80\t4\n")    # a third offset
+        self.assertEqual(len(bad), 12, bad)
 
     def test_profile_key(self):
         ok = GAME + "foliage_table\tgames/PPSA21567/foliage.tsv\n"

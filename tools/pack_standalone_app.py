@@ -167,7 +167,7 @@ def _compose(title_id: str, environ: dict[str, str]):
 
     opts = {"play": True, "dry": True, "class": "func", "patch": "dr", "env": [], "secs": None, "until": None,
             "scene": None, "arm": None, "bin": None, "gpu": None, "workdir": None, "save": None, "scenery": None,
-            "tag": "app-pack"}
+            "tag": "app-pack", "renderer": "vulkan"}      # the .app holds the Vulkan library; the Metal renderer needs nps5 run (docs/renderers.md)
     return runmod.compose(title_id, opts, environ)
 
 

@@ -46,6 +46,10 @@ nativeps5-kyty #3), reviewed and folded into v1.4.7.
   pipelines, about 0.5 s, before; 22.7 fps, lit). On M1/M2, or with `KK_RAYTRACING=0`, `KYTY_RT_HW` turns itself off and the
   guard runs as before (the word still re-keys the shader cache: prepare again after changing it). Start in Labo without a save:
   `scripts/playroom-start-level.sh ps_labo_00`.
+- **Indirect light in the hub (v1.5.2):** the profile sets `KK_NAN_BITS=1` (KosmicKrisp patch 0053). Before it the driver changed the
+  bits of a marker number in the ray tracing programs, every ray that hit nothing counted as a hit, and the light probes stayed black.
+  Brightness of the middle of the hub's floor (0 to 255): a real PS5 13.4, before 2.3, now 14.4; same frame time (one run, M5 Pro).
+  Labo has not been looked at again with it. Off: `--env KK_NAN_BITS=0` (then `nps5 cache prepare` again).
 - **Profile files:** [game.tsv](game.tsv), [scenes.tsv](scenes.tsv), [promotions.tsv](promotions.tsv).
 
 ## Set it up

@@ -286,6 +286,47 @@ class TestPipelineList(Base):
             if not ok: self.assertIn("runtime shaders", " ".join(got))
         self.assertEqual(self.problems(data, sidecar(data)), [])                    # a title without runtime shaders has no such line
 
+    # games/<id>/pipelines.metal.kyplst: section 1000, the Metal renderer's records, and nothing but those
+    M = "games/PPSA00000/pipelines.metal.kyplst"
+
+    @staticmethod
+    def record(kind, payload, magic=0x524D5350, zero=0, size=None): return struct.pack("<IIIIQ", magic, kind, len(payload) if size is None else size, zero, 7) + payload
+    @classmethod
+    def entries(cls, words=(1, 2, 0xFFFF)):
+        return (cls.record(3, b"a_level") + cls.record(1, struct.pack("<QQIII", 1 << 63, 2, 2, 0, 0)) + cls.record(3, b"") +
+                cls.record(2, struct.pack("<QQI", 3, 0, len(words)) + struct.pack("<%dI" % len(words), *words)) + cls.record(4, struct.pack("<QQ", 3, 9)))
+
+    def metal(self, raw): return kyplst([section(1, info()), section(3, os.urandom(64) * 4), section(1000, raw)])
+
+    def test_metal_list_is_accepted_under_its_own_name_only(self):
+        data = self.metal(self.entries())
+        self.assertEqual(self.problems(data, path=self.M), [])
+        self.clean({self.M: data, self.M + ".verified": sidecar(data), "games/PPSA00000/game.tsv": b"title_id\tPPSA00000\n"})
+        for path in (self.P, "games/PPSA00000/pipelines.predicted.kyplst", "games/PPSA00000/contrib/2026-12-11-0123abcd.kyplst"):
+            self.assertIn("section 1000", " ".join(self.problems(data, path=path)), path)
+        self.assertTrue(self.problems(data, side=b"", path=self.M))                                              # no proof record
+        self.assertIn("section 999", " ".join(self.problems(kyplst([section(1, info()), section(999, self.entries())]), path=self.M)))
+        self.assertIn("repeated", " ".join(self.problems(kyplst([section(1, info())] + [section(1000, self.entries())] * 2), path=self.M)))
+
+    def test_metal_list_holds_nothing_but_its_records(self):
+        r, good = self.record, self.entries()
+        shader, pipe = struct.pack("<QQIII", 1, 2, 2, 0, 0), lambda *w: struct.pack("<QQI", 3, 0, len(w)) + struct.pack("<%dI" % len(w), *w)
+        for what, raw in (("nothing", b""), ("text", b"float4 main0() { return 0; }"), ("a tail", good + b"x"), ("half a record", good[:-1]), ("another magic", good + r(1, shader, magic=1)),
+                          ("a word in the header", good + r(1, shader, zero=1)), ("a size that is not there", good + r(1, shader, size=1 << 20)), ("an unknown kind", good + r(5, b"")),
+                          ("a longer shader record", good + r(1, shader + b"\0\0\0\0")), ("an unknown stage", good + r(1, struct.pack("<QQIII", 1, 2, 3, 0, 0))),
+                          ("a variant of many bits", good + r(1, struct.pack("<QQIII", 1, 2, 2, 16, 0))), ("a word of 32 bits", good + r(2, pipe(1, 0x10000))),
+                          ("more words than it says", good + r(2, pipe(1) + b"\0\0\0\0")), ("too many words", good + r(2, pipe(*[1] * 129))), ("a path for a level", good + r(3, b"a/path")),
+                          ("a sentence for a level", good + r(3, b"float4 v0 = a * b;")), ("a long level", good + r(3, b"a" * 65)), ("a longer use count", good + r(4, b"\0" * 24))):
+            self.assertIn("the Metal renderer's entries", " ".join(self.problems(self.metal(raw), path=self.M)), what)
+        self.assertIn("SPIR-V", " ".join(self.problems(self.metal(good + r(4, b"\x03\x02\x23\x07" + b"\0" * 12)), path=self.M)))
+
+    def test_metal_lists_of_the_repository(self):
+        import glob
+        files = sorted(glob.glob(os.path.join(REPO, "games", "*", "pipelines.metal.kyplst")))
+        self.assertGreaterEqual(len(files), 5)
+        for p in files:
+            self.assertEqual(C.check_kyplst(os.path.relpath(p, REPO), open(p, "rb").read(), open(p + ".verified", "rb").read()), [], p)
+
     def test_real_list_of_the_repository(self):
         p = os.path.join(REPO, "games", "PPSA21564", "pipelines.kyplst")
         self.assertEqual(C.check_kyplst("games/PPSA21564/pipelines.kyplst", open(p, "rb").read(), open(p + ".verified", "rb").read()), [])

@@ -25,9 +25,9 @@ SAROS_V145_SHA256 = "99132a84c213879424a43e625fc4ed051238c3dd1894aa8db973e377172
 # carried another binding layout and never published (719 of 1012). 370 shaders, 423 permutations, 462 pipelines; verify --programs,
 # fresh prepare + hub run from the USER's save. Update only together with a PPSA01325 prepare + run.
 # v1.4.8 (prlist + prlvl 2026-12-04): + 27 pipelines from a play session past the hub, + 5 shaders / 10 permutations / 22 pipelines from the
-# level harvest: 380 shaders (vertex 123, pixel 179, compute 78), 444 permutations, 511 pipelines (PLAYROOM_COUNTS, read from the bytes).
-PLAYROOM_COUNTS = dict(shaders=380, vertex=123, pixel=179, compute=78, permutations=444, pipelines=511)
-PLAYROOM_SHA256 = "bd65f801203a7696c26d5f7b018ea7bcdbd960d059564cd1732733b52edcc286"
+# release-gate harvest 12-16: 385 shaders (vertex 127, pixel 180, compute 78), 450 permutations, 511 pipelines (PLAYROOM_COUNTS, read from the bytes).
+PLAYROOM_COUNTS = dict(shaders=385, vertex=127, pixel=180, compute=78, permutations=450, pipelines=511)
+PLAYROOM_SHA256 = "bb78710b6c477bfc5f8289239468038e029b9e6464023ce0abeaa932a8d0234d"
 
 HAVE_ZSTD = True
 try:

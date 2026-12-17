@@ -55,6 +55,9 @@ The folder holds:
   no-game-code proof. See below. **`pipelines.kyplst.ship`** (optional): the ship record of a list converted with
   `scripts/nps5lib/kyrebind.py` (source and credit, USER decision, list sha256, the codegen it was rebound for, counts);
   `scripts/nps5lib/shiplist.py check` holds the listed titles to it.
+- **`pipelines.metal.kyplst`** (optional) and its **`.verified`**: the list of the Metal renderer ([renderers.md](../docs/renderers.md)): `pipelines.kyplst` with the
+  pipelines that only this renderer asks for in one section more. Same rules, same proof; that section may hold nothing but hashes, small state words and level names. When
+  `pipelines.kyplst` changes: `python3 -I scripts/nps5lib/kyplst.py metal <pipelines.kyplst> <pipelines.metal.kyplst> <pipelines.metal.kyplst>`, then the proof.
 - **`pipelines.predicted.kyplst`** (optional) and its **`.verified`**: predicted rows (`kyty_pipeline_list predict`:
   pipelines of shaders no session drew, cloned from drawn siblings; keys only, level `~pred`). Read only when the
   `cache` row says `predict=1`: prepare and every start then replay the shipped list merged with it; Kyty builds the
@@ -131,7 +134,7 @@ binary. The back end reads a shader's code from your copy of the game and uses i
    reads the code of every listed shader from your copy of the game and fails if any 64-byte window of it occurs
    in the file or in any decompressed section. On success it writes `pipelines.kyplst.verified` (the list's
    SHA-256, the result line, counts, date). It uses no GPU.
-2. `scripts/check.sh` accepts a `.kyplst` only as `games/<title id>/pipelines.kyplst` or `games/<title id>/contrib/<date>-<8 hex>.kyplst`, only if it parses (known
+2. `scripts/check.sh` accepts a `.kyplst` only as `games/<title id>/pipelines.kyplst` (or `pipelines.metal.kyplst`) or `games/<title id>/contrib/<date>-<8 hex>.kyplst`, only if it parses (known
    sections, sizes in bounds, nothing after the last section, the title ID of its folder), only if no decompressed
    section contains a shader binary or shader text (SPIR-V, Metal library, LLVM bitcode, ELF/SELF, MSL or AIR
    text) or nested compressed data, only if every section's stored bytes are exactly one zstd frame (a second or
@@ -154,6 +157,9 @@ bundles, player data files and the executable; seconds) and writes the per-playe
 (`nps5lib/unitybuild.py`, `nps5lib/unitycode/`); `nps5 cache prepare` and a first start copy it into the cache dir when it is missing, and
 `nps5 run` / `prepare` pass `KYTY_PIPELINE_LIST_CODE_STORE`. The store is game-derived and never leaves your Mac. A prepare keeps your own
 journals and replays them. `NPS5_UNITY_CODESTORE=0` (environment or a profile `env` row) turns the build-time step off.
+`code_forms=all` on the row (default: absent) also stores the second colour-export form of every pixel shader: a game draws with it where a
+colour target has the other channel order, and a list row that names such a program stays unresolved (compiled at every start) without
+it. It about doubles the store; a store made without it is made again once the row asks for it.
 
 **How to use a list.** `scripts/nps5 cache prepare <title id>` (`scripts/prepare-pipelines.sh <title id>` is the
 same call) starts the title once in prepare mode: every

@@ -1,0 +1,10 @@
+# Record of the no-game-code proof for pipelines.metal.kyplst, written by scripts/verify-pipeline-list.sh.
+# The proof reads the listed shaders' code from the verifier's own copy of the game and finds no 64-byte window
+# of it in the file or in any decompressed section. scripts/check.sh accepts the list only with this record.
+sha256=a90c58fb3f61e5c3333c25b1e0bac52ec06fdfcddfa394f5b39bfcba023ab582
+result=verify: no shader code in the list
+runtime=0 runtime shaders not covered by a --shaders journal (of 1922)
+title=PPSA07631 01.005.002
+counts=shaders 1988 (vertex 181, pixel 323, compute 1484), permutations 2246, pipelines 468
+tool=kyty_pipeline_list verify (kyty fork, pipeline-list tool)
+date=2026-12-14

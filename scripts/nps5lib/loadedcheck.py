@@ -6,12 +6,13 @@ overrode the Kyty library a gate exported).
     python3 -I scripts/nps5lib/loadedcheck.py <pid> --kyty /path/kyty_gpu.dylib --host-dir /path/to/dir/with/libnps5_gpu.dylib
     python3 -I scripts/nps5lib/loadedcheck.py --parse <file with `vmmap -w`-style or `lsof -p` text> --kyty ... --host-dir ...
 
-Reads the mapped images of the process (lsof -p), finds kyty_gpu.dylib and libnps5_gpu.dylib (and any libSceAgc*.prx / libc.prx /
+Reads the mapped images of the process (lsof -p), finds kyty_gpu.dylib / kyty_gpu_psm.dylib and libnps5_gpu.dylib (and any libSceAgc*.prx / libc.prx /
 libkernel.prx) and compares the real paths with the expected ones and their sha256_16. Exit 0 ok, 1 mismatch / not loaded, 2 usage.
 Standard library only."""
 import hashlib, os, re, subprocess, sys
 
-WATCH = ("kyty_gpu.dylib", "libnps5_gpu.dylib")
+KYTY = ("kyty_gpu.dylib", "kyty_gpu_psm.dylib")          # the Kyty library: the Vulkan renderer's, the Metal renderer's
+WATCH = KYTY + ("libnps5_gpu.dylib",)
 
 
 def mapped_images(text):
@@ -24,14 +25,20 @@ def mapped_images(text):
     return found
 
 
+def kyty_images(found):
+    """The mapped Kyty libraries, whichever renderer's."""
+    return set().union(*(found.get(n, set()) for n in KYTY))
+
+
 def compare(found, kyty=None, host_dir=None):
     """-> list of problem strings (empty = what is loaded is what was expected)."""
     bad = []
     if kyty:
-        got = found.get("kyty_gpu.dylib", set())
-        if not got: bad.append("kyty_gpu.dylib is not loaded")
+        got = kyty_images(found)
+        name = os.path.basename(kyty) if os.path.basename(kyty) in KYTY else KYTY[0]
+        if not got: bad.append("%s is not loaded" % name)
         elif got != {os.path.realpath(kyty) if os.path.exists(kyty) else kyty}:
-            bad.append("kyty_gpu.dylib loaded from %s, expected %s" % (sorted(got), kyty))
+            bad.append("%s loaded from %s, expected %s" % (name, sorted(got), kyty))
     if host_dir:
         want = os.path.join(host_dir, "libnps5_gpu.dylib")
         got = found.get("libnps5_gpu.dylib", set())

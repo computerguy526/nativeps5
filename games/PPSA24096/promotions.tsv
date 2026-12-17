@@ -1,3 +1,71 @@
 format	nps5-promotions	1
 # title	word=value	verdict	evidence (doc name + run tags, no paths)	decided	status	owner	note
-# no validated settings registered yet (bring-up title)
+PPSA24096	NPS5_UNRESOLVED_RET0=1	KEEP	cronospsm-2026-12-13 crp2 (freeze after flip 44) vs crp3 (menus); crv1 froze on Vulkan too	2026-12-13	pending	cronosgpu	bring-up words; player-path re-run owed
+PPSA24096	NPS5_PTHREAD_EXIT_SCE=1	KEEP	cronospsm-2026-12-13 crp2 vs crp3 (with NPS5_UNRESOLVED_RET0)	2026-12-13	pending	cronosgpu	bring-up words; player-path re-run owed
+PPSA24096	NPS5_SIGNIN_RESULT_BYTES=16	KEEP	ppsa24096-cronos cr2 (stack smashed after the sign-in dialog) + cronospsm-2026-12-13 crp3..crl2	2026-12-13	pending	cronosgpu	bring-up words; player-path re-run owed
+PPSA24096	NPS5_AJM_INIT_ANY_RESERVED=1	KEEP	cronospsm-2026-12-13 crp1 (AJM init refused) vs crp2+	2026-12-13	pending	cronosgpu	bring-up words; player-path re-run owed
+PPSA24096	NPS5_UECVAR_SET[r.Nanite.PersistentThreadsCulling]=0	KEEP	SAROS playbook 163 + cronospsm-2026-12-13 crp3..crl2 (read back applied)	2026-12-13	pending	cronosgpu	bring-up words; player-path re-run owed
+PPSA24096	NPS5_UECVAR_SET[r.RayTracing.Enable]=0	KEEP	SAROS playbook 163 + cronospsm-2026-12-13 crp3..crl2	2026-12-13	pending	cronosgpu	bring-up words; player-path re-run owed
+PPSA24096	NPS5_UECVAR_SET[r.Nanite.PrimShaderRasterization]=0	KEEP	SAROS playbook 168 + cronospsm-2026-12-13 crp3..crl2	2026-12-13	pending	cronosgpu	bring-up words; player-path re-run owed
+PPSA24096	NPS5_UECVAR_SET[r.Nanite.MeshShaderRasterization]=0	KEEP	SAROS playbook 168 + cronospsm-2026-12-13 crp3..crl2	2026-12-13	pending	cronosgpu	bring-up words; player-path re-run owed
+PPSA24096	NPS5_PSM_TARGET_REACHED=1	KEEP	cronosfable-2026-12-13 (box 3: cf_c2 control rc 86 at 18.5 GB; cf_f2/cf_f3 rc 0 over 270 s, peak 12.7/13.5 GB, same fps)	2026-12-15	pending	v2rc4	renderer=metal; profile row since the metal_renderer row exists (v2.0 ships only the Metal renderer); without the row every Cronos run ran out of memory at about 130 s (cronosfable 12-13)
+PPSA24096	NPS5_PSM_TARGET_IDLE_FRAMES=8	KEEP	cronosfable-2026-12-13 (with TARGET_REACHED; cf_f2, cf_f3)	2026-12-15	pending	v2rc4	renderer=metal; profile row since the metal_renderer row exists (v2.0 ships only the Metal renderer); without the row every Cronos run ran out of memory at about 130 s (cronosfable 12-13)
+PPSA24096	KYTY_CFG_BREAK_MERGE=1	KEEP	consolidation 12-15 s2 row 9 (cfg_routes_test; reach check 0 stages changed on ASTRO/Sparta; Cronos A/B pictures USER 12-14)	2026-12-15	pending	v2rc4	gpu=kyty
+PPSA24096	KYTY_CFG_SKIP_ROUTE=1	KEEP	consolidation 12-15 s2 row 9 (cfg_routes_test; reach check 0 stages changed on ASTRO/Sparta)	2026-12-15	pending	v2rc4	gpu=kyty
+PPSA24096	KYTY_CFG_CLONE_EXITS=1	KEEP	consolidation 12-15 s2 row 9 (Cronos A/B pictures USER 12-14; SAROS 0a2e7bc5)	2026-12-15	pending	v2rc4	gpu=kyty; not ASTRO
+PPSA24096	NPS5_KYTY_PSM=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_PLAY=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_GUARD_ON=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_NATIVE_MESH_INDIRECT=0	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_LIST=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_LABELS=auto	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_LINK=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_BINDLESS=profile	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_LODSTATS=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_FRAME_DONE=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_TOUCHED=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_MACOS_MENUBAR=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_FAST=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_THREADS=2	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_SRT_BATCH=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_VS_RESET=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_CODE_HASH=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_QUICK_RESOLVE=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_QUICK_BIND=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_BIND_MEMO=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_VERTEX_WAIT=3	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_SHADER_OPT=274735	KEEP	cronospsm-2026-12-13 crp5 (runaway compute loop at the first load stalled the GPU, rc 88; the work budget ends it) + cronosshader 12-14 + rc4g6 gate 12-15	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_DEPTH_FEEDBACK=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_FLUSH_HOLD=3	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_MESH_RESTART=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_PSM_BLOCK_VIEWS=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_BACK_ADDRESS_BASES=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_BACK_ADDRESS_BASES_GFX=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_BINDLESS=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_PREDICATION_NO_DRAIN=2	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_GDS_EOP_MODE=defer	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_PS_UINT32_TARGETS=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_DCC_KNOWN_FILL_ALIASED=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_CP_READ_IMAGE_SYNC=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_STORE_COMPLETION_FENCE=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_DISPATCHER_TREE=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_BUNDLE_COMPACT=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_SKIP_UNDECODABLE=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_GBCOPY_REMAP=auto	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_IMAGE_CONTAINS=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_DEPTH_GROW_RECREATE=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_ALIAS_REBUILD_PRESERVE_TIGHT=1	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	KYTY_PIPELINE_TAKE_TIMEOUT_MS=8000	KEEP	SAROS register row + rc4g6 box-3 Cronos gate 12-15 (3 default + 3 Keel runs, 300 s: no guard action, no GPU error)	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	MallocLargeCache=0	KEEP	psm-revisit-2026-12-11 quick win 3 (about 260 MB less at the peak, the same speed); the Cronos gate runs (rc4g6 12-15) had it	2026-12-15	pending	v2rc4	renderer=metal
+PPSA24096	NPS5_KYTY_PSM=1	KEEP	USER decision 2026-12-14 (v2.0 ships only the Metal renderer); the `renderer metal` default row replaces `renderer vulkan`; dry resolution flag-less on the player path in v20-rc4-2026-12-15 8.10	2026-12-15	pending	v2rc4	renderer=metal; the title starts on Metal with no flag
+PPSA24096	NPS5_DMEM_RANGES=1	KEEP	cronosgpu-2026-12-13 (abort = a map over 2 adjacent direct-memory allocations; DMEM_RANGES=1: 300 s run to gameplay, was death at 133 s); TestDmemRanges synthetic; rc5c_cronos gate	2026-12-15	pending	v2rc5c	recomp nps5-one-recomp-v2rc5b; ASTRO/SAROS regression of the word: default off elsewhere
+PPSA24096	NPS5_PSM_LOOP_COUNT=1	KEEP	cronosab-2026-12-14 (LOOP_COUNT + RECT_INDIRECT + CFG words 19.4 fps against 4.5, kernels 320 -> 12 ms); rc5c_cronos gate	2026-12-15	pending	v2rc5c	renderer=metal; fog/shadow pictures owed by the USER look
+PPSA24096	NPS5_PSM_RECT_INDIRECT=1	KEEP	cronosgpu-2026-12-13 step 4 (every refused indirect draw is prim 7; the CPU wait is gone), cronosab-2026-12-14; rc5c_cronos gate	2026-12-15	pending	v2rc5c	renderer=metal; rc5c_cronos gate 12-15: Keel runs show 10 live builds with the word (list lacks the rect-variant entries, deterministic): zero-live gate FAILS until the list is harvested + re-gated; Kyty-runtime run 0 live; menu pictures equal controls; gameplay fog/shadow spots not reached
+PPSA24096	KEEL_CP=1	KEEP	v2keel-2026-12-14 Keel CP default A/B (other titles); Cronos Keel smoke rc5c_cronos 12-15	2026-12-15	pending	v2rc5c	Keel runtime only; runtime=keel
+PPSA24096	KEEL_CP_DRAW_STAGE=1	KEEP	v2keel-2026-12-14 Keel CP default A/B (other titles); Cronos Keel smoke rc5c_cronos 12-15	2026-12-15	pending	v2rc5c	Keel runtime only; runtime=keel
+PPSA24096	KEEL_CP_FLUSH_ASK=1	KEEP	v2keel-2026-12-14 Keel CP default A/B (other titles); Cronos Keel smoke rc5c_cronos 12-15	2026-12-15	pending	v2rc5c	Keel runtime only; runtime=keel
+PPSA24096	KEEL_CP_SLICE_DRAIN=1	KEEP	v2keel-2026-12-14 Keel CP default A/B (other titles); Cronos Keel smoke rc5c_cronos 12-15	2026-12-15	pending	v2rc5c	Keel runtime only; runtime=keel
+PPSA24096	KEEL_CP_WAIT_NOW=1	KEEP	v2keel-2026-12-14 Keel CP default A/B (other titles); Cronos Keel smoke rc5c_cronos 12-15	2026-12-15	pending	v2rc5c	Keel runtime only; runtime=keel
+PPSA24096	KEEL_CP_WAKE_PARITY=1	KEEP	v2keel-2026-12-14 Keel CP default A/B (other titles); Cronos Keel smoke rc5c_cronos 12-15	2026-12-15	pending	v2rc5c	Keel runtime only; runtime=keel
+PPSA24096	KEEL_CP_WAIT_ASK=1	KEEP	keeldrain-2026-12-14 (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9); Cronos Keel smoke rc5c_cronos 12-15	2026-12-15	pending	v2rc5c	Keel runtime only; runtime=keel; row was in the profile since rc4 without a register row
+PPSA24096	KEEL_CP_CARRY_ASK=1	KEEP	keeldrain-2026-12-14 (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9); Cronos Keel smoke rc5c_cronos 12-15	2026-12-15	pending	v2rc5c	Keel runtime only; runtime=keel; row was in the profile since rc4 without a register row

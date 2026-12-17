@@ -7,7 +7,7 @@ Game note. No game data is here and none is accepted; you need your own dump ([C
 - **Engine and graphics:** Unity PS5 player with IL2CPP: `eboot.bin` is the player, the C# game code is the companion module
   `Il2cppUserAssemblies.prx` (by far the largest of 12 companion modules), with `PS5Util.prx` and plugin modules (FMOD, PSN, SaveData,
   CommonDialog, Burst). AGC graphics through the Kyty route; the intro is a video played by Unity's `VideoPlayer` through `libSceAvPlayer`.
-- **Back end:** `kyty`. No `patches.py`, no pipeline list (see "Shader cache").
+- **Back end:** `kyty`. No `patches.py`; a partial shader list (see "Shader cache").
 - **Profile files:** [game.tsv](game.tsv), [scenes.tsv](scenes.tsv), [pad/cross3s.vpad](pad/cross3s.vpad). The title's runtime switches live in
   the translator profile `profiles/PPSA28997.json` of `nativeps5-recomp`, which builds on the engine profile `profiles/engines/unity-ps5.json`
   (`"base": "unity-ps5"`); they are baked into the translated program, so `game.tsv` does not repeat them.
@@ -46,6 +46,7 @@ runtime change is behind a profile or env switch, default off; [playbook](../../
 | `NPS5_PTHREAD_ATTR_REAL=1` | `scePthreadAttrGet/Getstack/Getstackaddr` report the real stack bounds; IL2CPP's Boehm GC reads them for every thread and skipped stacks without it (SIGBUS ~4 s in) |
 | `NPS5_AVPLAYER_UNITY=1` | `sceAvPlayerGetStreamInfoEx` (the PS5 record layout), `JumpToTime` seeking with one frame while paused, the looping-back warning at a loop point: Unity's `VideoPlayer` prepares with Start, Pause, JumpToTime and closed the clip after 10 s without them |
 | `NPS5_AVPLAYER_CLOSE_CALLER_CTX=1` | title profile only |
+| `NPS5_AVPLAYER_JUMP_EVENT=1` | the jump-complete warning (`WARNING_ID` 0x806A00A3) once a `JumpToTime` has its first frame: the Unity PS5 player's seek (every `Prepare`, every `VideoPlayer.time = t`) waits 15 s for it before it resumes. Without it the intro clip started 15 s late and each skip press held the clip for 15 s. Title profile only |
 | `NPS5_NP_WEBAPI_INIT_OK=1` | title profile only: the offline `CppWebApi::Common::initialize` stub returned NOT_SIGNED_IN and the game's PS5 init stopped before the title; an experiment, kept because it unblocks the rest |
 | `NPS5_ACM_CONTEXT_OK=1` | FMOD's PS5 output creates an ACM context; the offline stub failed it and FMOD threw a managed exception every frame. Now FMOD runs with **no DSP output** |
 | `NPS5_NET_SOCKOPT_MAP=1` | `sceNetSetsockopt(SOL_SOCKET, SO_NBIO 0x1200)` failed on the host (FMOD Live Update socket), so FMOD Studio never serviced bank loads and every bank load threw `ERR_NOTREADY`: black scene after the splash. The switch maps it to `fcntl O_NONBLOCK` |
@@ -62,25 +63,29 @@ runtime change is behind a profile or env switch, default off; [playbook](../../
 
 ## How to reach a scene
 
-- `nps5 run PPSA28997 --scene intro`: boot and the intro clip, no input. The first frame is dim (see below).
+- `nps5 run PPSA28997 --scene intro`: boot and the intro clip, no input; the title menu follows at about 33 s. The first frame is dim (see below).
 - `nps5 run PPSA28997 --scene play`: [pad/cross3s.vpad](pad/cross3s.vpad), a Cross tap at 8, 11, 14 and 17 s, then every 3 s from 30 s. The first
   presses skip the splash; later ones go through the menu and the save slot (`NPS5_VPAD_SCRIPT`). The first level appears at about 19,000 presents.
 
 ## Shader cache
 
-No shipped pipeline list yet (Unity loads its shaders at run time; there is no exporter). Instead the profile gives the title one stable
-cache folder per player (`cache kind=journal`, `<scratch>/cache/PPSA28997/kyty-player`): the driver cache, program cache and pipeline
-journal build while you play and are saved on the way out, so **the first launch compiles as before and later launches start warm**. Quit with
-the window's close button so the caches are written; delete the folder to start over. A cold cache adds about 3.4 s of live compiles and about 500 skipped draws
-in the first 30 s (pop-in, not frame spikes); a warm one waited 2,222 ms -> 45 ms on draws in the first seconds and pipeline creation fell from
-3.4 s to 0.15 s. Warm it by one run with a persistent cache folder (play the opening and the first level with the pad script), then
-score only from the warm state. `nps5 cache prepare` does not apply (no list).
+[pipelines.kyplst](pipelines.kyplst) (hashes and keys only, no game code; the proof is [pipelines.kyplst.verified](pipelines.kyplst.verified)):
+103 shaders, 109 permutations, 83 pipelines, from automated starts of the title, its menus, the opening level and the first room of
+the Pit of Agonies; and, for the Metal renderer, [pipelines.metal.kyplst](pipelines.metal.kyplst) (proof:
+[pipelines.metal.kyplst.verified](pipelines.metal.kyplst.verified)): the same list with 10 pipelines more that only its own sessions
+have (the start, the title menu and the first fight, harvested with `cache_tool harvest`): a start on that route builds nothing while
+playing. **It is partial**: the rest of the game (later zones) could not be reached by a start route yet, because a played
+save is needed to start there; a first launch of those places still compiles live and the per-player cache folder
+(`<scratch>/cache/PPSA28997/kyty-player`) learns them as you play. The listed shaders live in the game's Unity bundles; `nps5 build`
+unpacks them from your own files into a local store (seconds; it never leaves your Mac; off: `NPS5_UNITY_CODESTORE=0`). Run
+`scripts/nps5 cache prepare PPSA28997` once after `nps5 build`. Quit with the window's close button so the caches are written.
 
 ## Known issues
 
-- **The natural splash does not end.** The studio logo holds until the first pad press. Unity's `UiScripts.SplashScreen` waits while
-  `VideoPlayer.isPlaying`; neither the looping-back warning nor a stop event at the end of the clip drops it. Two experiments (upstream-order events,
-  a no-loop mode) did not settle it and are not shipped. Cross (or Circle) skips it (UI Submit/Cancel).
+- **The splash ends by itself (since `NPS5_AVPLAYER_JUMP_EVENT`).** Unity's seek waits 15 s for the AvPlayer's jump-complete event
+  (`WARNING_ID` 0x806A00A3): without it the clip started 15 s late, every skip press paused it for 15 s, and "the natural splash does not
+  end" was that. With the event the no-input start plays the 17.5 s clip (studio logo, then the "presents" picture from the 8.4 s mark)
+  and opens the title menu at about 33 s; Cross (or Circle) still skips.
 - **The dim title frame is the clip, not a renderer fault.** It is frame 0 of the intro clip drawn by the NV12 video blit; its diagonal seam is in the video.
 - **Audio is unverified.** FMOD runs (banks load) with no DSP output.
 - **Load hitches:** 4 of 0.3-1.4 s at a start (scene and asset loading in the game's own code, Kyty idle: boot 47 %, Addressables catalog, scene

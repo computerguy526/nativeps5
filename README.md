@@ -148,8 +148,10 @@ From a fresh Mac to a running game. The steps are CPU only until the last one. T
    **Add-ons (DLC).** Put your add-on packages (`.pkg`) in a folder named `DLC` in the folder that holds the game (beside the game's
    `.pkg`, or inside the game folder), or name another folder with `--dlc <folder>`. `nps5 build` reads only each package's plain
    header (content id, nothing decrypted or copied) and bundles the list of add-ons for the title into the app; the game then sees them
-   as owned and installed. Add or remove an add-on by building again (`--no-dlc` builds without them). Add-ons that carry their own
-   game data cannot be used this way, only those that unlock content of the game itself.
+   as owned and installed. Add or remove an add-on by building again (`--no-dlc` builds without them). Add-ons are optional: without a
+   `DLC` folder the build is as before. An add-on that carries its own game data (an extra stage, say) is used only from a decrypted
+   folder dump in the `DLC` folder (`DLC/<name>/sce_sys/param.json` and its files; the game reads them in place, read-only); its store
+   package alone is encrypted and is left out with a note, so the game never offers content it could not load.
 
 6. **Prepare the shader cache** from the pipeline list shipped in `games/PPSA21564/` (the list holds keys and hashes only, no game code). It compiles the game's listed pipelines once (2,367 in the list; 1,259 of 1,260 built in about 90 seconds on an M4 Pro for the earlier, smaller list), so the first visit to a scene does not stutter:
 

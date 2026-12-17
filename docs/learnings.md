@@ -39,6 +39,7 @@ How to read it:
 | 2026-11-17 | Offline root-causing of a picture bug | PPSA21564 video clips | a two-pitch simulation reproduced the frame dump exactly before any run | The cause was in the video HLE, not in the GPU back end where everyone looked |
 | 2026-12-09 | Start-up prewarm of the hardware ray tracing pipelines (Kyty `KYTY_RT_HW_PREWARM`) | PPSA01325 PlayStation Labo, after a fresh prepare (n=1) | live compiles 6 Metal libraries + 6 pipelines (about 0.5 s) -> 0 / 0; 22.7 fps, lit; prewarm 37 ms per start | The 6 were named from the MSL the driver's library cache collected during the failing run: 2 lazily created Kyty pipelines and 4 driver helpers (instance conversion, one copy kernel per `vkCmdUpdateBuffer` alignment) that the driver builds while commands are RECORDED, so a never-submitted command buffer at start-up reaches them |
 | 2026-12-10 | Add-ons (DLC) the player keeps beside the game: `nps5 build` reads only each add-on package's plain header (CNT + param.json; the 448 KiB data image is encrypted and unused), bundles an ids-only manifest, the runtime answers `sceNpEntitlementAccessGetAddcontEntitlementInfo(List)` from it | PPSA19461 world map and Gear Menu, box 3 (n=1 per arm); PPSA34056 save-slot menu, laptop (n=1 per arm) | PPSA19461 manifest off: list query 0, Gold 0, Outfits 0/6; on: list query 1/1, Gold 2000, Outfits 1/7, save `UnlockedDLC [2]`; PPSA34056 off: list query 0, no "Art Gallery" entry; on: list query 7/7, the slot menu lists "Art Gallery" (outfits not reached on a frame). Generated code unchanged (PPSA34056 byte-identical to the v1.5.1 RC; PPSA19461 one import slot) | Both titles ask once at boot (count, then list) through the PS5 entitlement API; entitlement-only add-ons need nothing but the label (last 16 characters of the content id) |
+| 2026-12-10 | NaN constants keep their bits in the Metal text (KosmicKrisp 0053, `KK_NAN_BITS`) | PPSA01325 hub, M5 Pro, n=1 | middle floor luma 2.3 -> 14.4 (a real PS5: 13.4), frame time equal | NIR is untyped: the marker 0xffffffff ("no node" of a BVH walk) sat in a float slot and printed as `NAN` = 0x7fc00000, so every missed ray counted as a hit. Found by dumping every pass of two back ends, then running the first differing kernel through both on the same inputs |
 
 ## 2. What did not work
 
@@ -274,3 +275,19 @@ Secondary leads from these results (not yet tried or still open):
    (`KYTY_PS_INPUT_STANDIN_ONLY`) so that a real input is never replaced. `KYTY_PS_STANDIN_CENSUS` lists who binds it.
 3. Pick the value in one run with gated windows (`KYTY_PS_INPUT_STANDIN_GATE`) against the console reference. On PPSA34056
    0.05 / 0.2 / 0.6 gave dark brown, pale grey and white dust, so the row uses 0.4.
+
+## sarosplayer: a missing character on Metal was depth metadata nobody wrote (2026-12-13)
+
+A UE5.5 title on the psm Metal renderer drew everything except the player character. The character's draws
+were issued and landed. Emptying the Nanite shading bins (`KYTY_BUNDLE_COMPACT_DROP=1`) made it visible, so it was
+being painted over. Cause: Nanite's depth-export kernel reads the depth target's HTILE as plain data. On the console
+the depth block keeps HTILE current while draws write depth. psm draws into a Metal depth texture and never writes
+HTILE, so the words still said "cleared" and the kernel ignored the pre-pass depth.
+
+1. When a draw goes missing behind a compute pass, check what metadata (HTILE, CMASK, DCC) that pass binds as a
+   buffer. Kyty's `KYTY_CS_PREFILL` / metaReadState.h is the same class of problem on Vulkan.
+2. Fix: `NPS5_PSM_HTILE_EXPAND=1` (psm, default off). Before the first dispatch that binds an HTILE drawn since the
+   game last wrote it, fill it with radv's expanded word (`0xfffc000f`, or `0xfffff3ff` with stencil). That state is
+   valid for any contents.
+3. Bisect order that found it in four runs: draw census, then empty the bins, then the compute log of one frame,
+   then the pass dumps of one busy frame. Details: work/research/sarosplayer-2026-12-13.md.

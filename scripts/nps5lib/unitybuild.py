@@ -52,10 +52,12 @@ def step(app0, pkg, helper, pkg_cache, environ, log=print):
         log("nps5 build: Unity code store off (NPS5_UNITY_CODESTORE=0)")
         return "off"
     app_ver = next((w[8:] for w in (p.one("cache", "") or "").split() if w.startswith("app_ver=")), "") or content_ver or ""
+    from unitycode import codestore
+    forms = codestore.forms_of(next((w[11:] for w in (p.one("cache", "") or "").split() if w.startswith("code_forms=")), ""))
     ps = runmod._pkgsource()
     try:
         res = ensure.ensure(master_path(environ, tid), tid, app_ver,
-                            lambda: sources.open_game(ps, pkg, helper, pkg_cache, app0), log=lambda m: log("nps5 build: " + m))
+                            lambda: sources.open_game(ps, pkg, helper, pkg_cache, app0), log=lambda m: log("nps5 build: " + m), forms=forms)
     except (OSError, ValueError) as e:
         log("nps5 build: Unity code store of %s not written (%s); `nps5 cache prepare` / the first start try again" % (tid, e))
         return None

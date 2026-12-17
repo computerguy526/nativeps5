@@ -232,7 +232,9 @@ class Detect(Base):
         self.assertEqual(calls[0][-3:], [self.helper, self.pkg, app0])
         self.assertTrue(ps.folder_ready(self.pkg, app0))
         self.assertFalse(ps.make_game_folder(self.pkg, self.helper, app0, None, tool, client=c, run=None))   # once
-        os.utime(self.pkg, ns=(5, 5)); self.assertFalse(ps.folder_ready(self.pkg, app0))                    # package changed
+        os.utime(self.pkg, ns=(5, 5)); self.assertTrue(ps.folder_ready(self.pkg, app0))                     # file times are no identity
+        with open(self.pkg, "ab") as f: f.write(b"more")
+        self.assertFalse(ps.folder_ready(self.pkg, app0))                                                   # package changed
 
     def test_failed_stub_step_leaves_no_ready_mark(self):
         app0 = ps.game_folder(self.pkg, os.path.join(self.d, "s"))
@@ -310,6 +312,52 @@ class Detect(Base):
         put(os.path.join(os.path.dirname(app0), ps.MARK), json.dumps(ps._pkg_stamp(self.pkg)))
         g = ps.detect({"GAME": app0}, self.env(NPS5_PKGFSD=self.helper), "/s")
         self.assertEqual(g["kind"], "stubs"); self.assertEqual(dict(g["words"])["NPS5_PKG"], self.pkg)
+
+
+    def _made(self):
+        app0 = ps.game_folder(self.pkg, os.path.join(self.d, "s")); os.makedirs(app0)
+        put(os.path.join(app0, "eboot.bin"), b"\x7fELF"); stub(app0, "param.sfx")
+        put(os.path.join(os.path.dirname(app0), ps.MARK), json.dumps(ps._pkg_stamp(self.pkg)))
+        return app0
+
+    def test_moved_or_copied_package_keeps_its_game_folder(self):
+        app0 = self._made()
+        put(self.pkg, b"\x7fCNT" + b"P" * 700000)                              # a package bigger than both samples
+        os.remove(os.path.join(os.path.dirname(app0), ps.MARK)); put(os.path.join(os.path.dirname(app0), ps.MARK), json.dumps(ps._pkg_stamp(self.pkg)))
+        self.assertTrue(ps.folder_ready(self.pkg, app0))
+        for where in ("games", "other drive/PS5"):                             # a move, a copy with new times, another folder name
+            d = os.path.join(self.d, where); os.makedirs(d)
+            new = os.path.join(d, "x.pkg"); shutil.copyfile(self.pkg, new); os.utime(new, ns=(123456789, 987654321))
+            self.assertTrue(ps.folder_ready(new, app0), where)
+            self.assertTrue(ps.detect({"GAME": new}, {}, os.path.join(self.d, "s"))["made"], where)
+        self.assertFalse(ps.folder_ready(self.pkg + ".none", app0))             # a missing file is not ready, no crash
+
+    def test_changed_package_content_is_not_the_same_package(self):
+        app0 = self._made()
+        put(self.pkg, b"\x7fCNT" + b"P" * 700000)
+        os.remove(os.path.join(os.path.dirname(app0), ps.MARK)); put(os.path.join(os.path.dirname(app0), ps.MARK), json.dumps(ps._pkg_stamp(self.pkg)))
+        other = os.path.join(self.d, "o.pkg"); b = bytearray(b"\x7fCNT" + b"P" * 700000); b[10] ^= 1; put(other, bytes(b))
+        self.assertFalse(ps.folder_ready(other, app0))                          # same size, header differs
+        b = bytearray(b"\x7fCNT" + b"P" * 700000); b[-5] ^= 1; put(other, bytes(b))
+        self.assertFalse(ps.folder_ready(other, app0))                          # same size, tail differs
+        self.assertNotIn("mtime_ns", ps._pkg_stamp(self.pkg))
+
+    def test_mark_written_before_the_sample_hash_counts_by_name_and_size(self):
+        app0 = self._made()
+        old = dict(format=ps.FOLDER_FORMAT, pkg="/gone/T5/" + os.path.basename(self.pkg), size=os.path.getsize(self.pkg), mtime_ns=42)
+        mark = os.path.join(os.path.dirname(app0), ps.MARK); os.remove(mark); put(mark, json.dumps(old))
+        self.assertTrue(ps.folder_ready(self.pkg, app0))                        # moved after it was made: path and mtime differ
+        old["size"] += 1; os.remove(mark); put(mark, json.dumps(old)); self.assertFalse(ps.folder_ready(self.pkg, app0))
+        old["size"] -= 1; old["pkg"] = "/gone/T5/other.pkg"; os.remove(mark); put(mark, json.dumps(old)); self.assertFalse(ps.folder_ready(self.pkg, app0))
+        os.remove(mark); put(mark, "not json"); self.assertFalse(ps.folder_ready(self.pkg, app0))
+        os.remove(mark); put(mark, json.dumps([1])); self.assertFalse(ps.folder_ready(self.pkg, app0))
+
+    def test_stubs_folder_whose_package_moved_says_so(self):
+        app0 = self._made()
+        mark = os.path.join(os.path.dirname(app0), ps.MARK)
+        m = json.load(open(mark)); m["pkg"] = "/gone/x.pkg"; os.remove(mark); put(mark, json.dumps(m))
+        g = ps.detect({"GAME": app0}, self.env(NPS5_PKGFSD=self.helper), "/s")
+        self.assertEqual(g["kind"], "stubs"); self.assertIsNone(g["pkg"]); self.assertTrue(any("no longer at /gone/x.pkg" in n for n in g["notes"]))
 
 
 class ComposeDetect(Compose):
@@ -412,8 +460,8 @@ class ListFilesReal(Base):
     """run.list_files_real: only a package-sourced start with a pipeline list copies its data files."""
 
     class Plan:
-        def __init__(self, game, env):
-            self.game, self.env = game, env
+        def __init__(self, game, env, renderer="vulkan"):
+            self.game, self.env, self.renderer = game, env, renderer
 
     def setUp(self):
         super().setUp()
@@ -445,6 +493,15 @@ class ListFilesReal(Base):
         run.list_files_real(self.Plan(dict(kind="stubs", pkg=self.pkg, app0=self.app0), dict(NPS5_PKGFSD=self.helper)), {})
         run.list_files_real(self.Plan(dict(kind="stubs", pkg=self.pkg, app0=self.app0), dict(KYTY_PIPELINE_LIST=self.lst)), {})
         self.assertEqual(self.calls, [])
+
+    def test_metal_start_copies_nothing(self):
+        # the Metal renderer's library reads the list's data files through the runtime's package reader: nothing is copied out
+        g = dict(kind="stubs", pkg=self.pkg, app0=self.app0)
+        env = dict(KYTY_PIPELINE_LIST=self.lst, NPS5_PKGFSD=self.helper)
+        self.assertIsNone(run.list_files_real(self.Plan(g, env, renderer="metal"), {}))
+        self.assertIsNone(run.list_files_real(self.Plan(dict(g, kind="package"), env, renderer="metal"), {}))
+        self.assertEqual(self.calls, [])
+        self.assertEqual(os.listdir(self.app0), [])
 
     def test_unreadable_list_is_a_warning(self):
         put(self.lst, b"not a list")

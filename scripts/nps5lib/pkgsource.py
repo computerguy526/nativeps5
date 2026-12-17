@@ -157,17 +157,46 @@ def game_folder(pkg, scratch):
     return os.path.join(scratch, "game", stem, "app0")
 
 
+SAMPLE = 256 << 10                                  # bytes hashed at each end of a package (the header holds the content digests)
+
+
+def _sample_sha(pkg, size):
+    """sha256 of the first and the last SAMPLE bytes of the package + its size: cheap (<1 s on a 40 GB file) and the same on every copy."""
+    h = hashlib.sha256(); h.update(b"nps5pkg1|%d|" % size)
+    with open(pkg, "rb") as f:
+        h.update(f.read(SAMPLE))
+        if size > SAMPLE:
+            f.seek(max(SAMPLE, size - SAMPLE)); h.update(f.read(SAMPLE))
+    return h.hexdigest()
+
+
 def _pkg_stamp(pkg):
-    st = os.stat(pkg)
-    return dict(format=FOLDER_FORMAT, pkg=os.path.abspath(pkg), size=st.st_size, mtime_ns=st.st_mtime_ns)
+    """A package is known by what it is (size + a sample hash), never by where it is or its file times: moving or copying it
+    (games/ folder, a drive, another Mac) keeps the game folder made from it. `pkg` is the last path, for information only."""
+    size = os.stat(pkg).st_size
+    return dict(format=FOLDER_FORMAT, pkg=os.path.abspath(pkg), size=size, sha=_sample_sha(pkg, size))
+
+
+def _same_package(mark, pkg):
+    """game.json (dict) records this package? A mark written before the sample hash existed (no "sha": path + size + mtime) counts
+    when the file name and the size are the same: the mtime of a copy always differs, so asking for it made every move a remake."""
+    try:
+        now = _pkg_stamp(pkg)
+        if mark.get("format") != FOLDER_FORMAT or mark.get("size") != now["size"]:
+            return False
+        if "sha" in mark:
+            return mark["sha"] == now["sha"]
+        return os.path.basename(str(mark.get("pkg", ""))) == os.path.basename(pkg)
+    except (OSError, AttributeError, TypeError):
+        return False
 
 
 def folder_ready(pkg, app0):
-    """True when <app0>/../game.json records this package (same path, size, mtime) and eboot.bin is a real file."""
+    """True when <app0>/../game.json records this package (same size + sample hash, wherever the file is) and eboot.bin is a real file."""
     try:
         with open(os.path.join(os.path.dirname(app0), MARK)) as f:
             m = json.load(f)
-        return m == _pkg_stamp(pkg) and os.path.isfile(os.path.join(app0, "eboot.bin"))
+        return _same_package(m, pkg) and os.path.isfile(os.path.join(app0, "eboot.bin"))
     except (OSError, ValueError):
         return False
 
@@ -190,6 +219,9 @@ def detect(titles, environ, scratch):
                 m = json.load(f)                       # a folder nps5 made records its package
             if m.get("format") == FOLDER_FORMAT and os.path.isfile(m.get("pkg", "")):
                 out["pkg"] = m["pkg"]; out["words"].append(("NPS5_PKG", m["pkg"]))
+            elif m.get("format") == FOLDER_FORMAT:
+                out["notes"].append("the package this game folder was made from is no longer at %s: point GAME at the package file "
+                                    "itself (its new place is found by size and content, the folder is kept)" % m.get("pkg"))
         except (OSError, ValueError, AttributeError):
             pass
     if out["kind"] != "folder":

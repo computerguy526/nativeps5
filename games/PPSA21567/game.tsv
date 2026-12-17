@@ -142,7 +142,6 @@ levelfix	hero_ape_escape	src=b9e4fc7ba22ff4deb5afdf2d20bb65d6bb1a9439a9969ebf31f
 # Order matters: a later row for the same KEY wins. `when` is - or gpu=kyty|anyps5, build=, scene=, class=, and the hardware
 # conditions hw= hw!= gpufam= ram<= cores<= os>= (docs/reference/hardware.md). Rows for hardware nobody has run say `untested`.
 # never: KYTY_EOP_TIMESTAMPS=gpu (the preset's value; Metal counter heaps kernel-panicked the Mac on 2026-11-16)
-env	NPS5_WINDOW_TITLE_NAME=AstroBot	-	window title label
 env	kk_fake_depth_bounds=true	-	KosmicKrisp: Metal has depth bounds only on the newest GPU family
 env	APS5_TEX_MIP_SKIP=1	-	memory
 env	APS5_TEX_MIP_SKIP_LEVELS=2	gpu=anyps5,ram<=16	untested: 16 GB Mac, skip two levels
@@ -202,7 +201,7 @@ env	KYTY_RT_BUDGET_GUARD=1	gpu=kyty	RT dispatches skipped while lanes exhaust th
 env	KYTY_SAVE_LOAD_QUIET_S=20	gpu=kyty	no periodic cache save during or within 20 s after a level load
 env	KK_PIPELINE_ARCHIVE_FLUSH_N=4096	gpu=kyty	KosmicKrisp archive written at exit, not mid level start (a crash loses that session's new entries)
 env	KK_PIPELINE_ARCHIVE_FLUSH_S=1800	gpu=kyty	(same; `nps5 cache prepare` passes the old 32 / 10 s)
-env	KYTY_FPS_LIMIT_MILLI=auto	gpu=kyty	frame cap from the window's display: fixed R Hz -> R/n, adaptive (ProMotion) -> none; presents stay immediate
+env	KYTY_FPS_LIMIT_MILLI=60	gpu=kyty	USER rule (ASTRO capped at 60, 12-11; v2best 12-13): a fixed 60 fps cap on every renderer and display. auto chose 30 on a 60 Hz screen when a frame took more than 16.7 ms (shipped Metal path, M5) and the v1.5.3 Vulkan library has no KYTY_FPS_AUTOCAP_MAX
 env	KYTY_FAULT_CLASS=1	gpu=kyty	learned read class per guest page: pages the CPU polls every frame stay readable (fewer fault waits)
 env	KYTY_CLEAN_PAGE=1	gpu=kyty	a store to a page whose GPU bytes are already published skips the drain
 env	KYTY_GPU_ACCURACY=low	gpu=kyty	fast math for pixel/compute shaders outside fast-math-deny.txt (our Metal translations stay exact)
@@ -237,6 +236,15 @@ env	NPS5_ASTRO_GI_PROBES_OFF=1	-	global-illumination probes off (recomp patch po
 env	NPS5_PATCH_LIVE_KEY=gi_probes	gpu=kyty	Shift+6 toggles the GI probes live (toast `GI: ON/OFF`; 0 live compiles: the prepare builds both GI states); the start state is NPS5_ASTRO_GI_PROBES_OFF
 env	NPS5_PATCH_LIVE_LABEL=GI	gpu=kyty	the Shift+6 toast / panel name
 env	NPS5_PATCH_LIVE_INVERT=1	gpu=kyty	gi_probes on = GI off: the toast shows the GI state
+env	NPS5_PATCH_LEVELS=gi_probes:*=1,underwater_aerial_garden=0,spring_punch_sky_aztec=0,booster_construction=0,enemy_gorilla=0,hero_ape_escape=0,path_maker_mana_tree=0,mana_tree=0,enemy_snake=0	-	per-level global illumination (USER 12-14, v2.0): the probes stay off everywhere (the rule gi_probes:*=1 is the flag set, 1 = probes OFF) and are ON only in the levels that need them, set to 0 per level: the aerial garden group (underwater_aerial_garden, spring_punch_sky_aztec, booster_construction), the monkey battle (enemy_gorilla, hero_ape_escape) the mana tree (path_maker_mana_tree, mana_tree) and the snake level (enemy_snake: GI-off flicker, 3-frame luma beat, astro-snake-flicker-2026-12-15.md); about 1.9-2 ms GPU a frame where on (work/research/gilevels-2026-12-14.md); needs recomp 0ee19aa1 (nps5-one-recomp-v2rc5b); an app built without it ignores the word and keeps the global off
+env	NPS5_PSM_TEX_COMPARE_NONDEPTH=1	gpu=kyty,renderer=metal	with the GI probes on in a level: a live colour target that a shader samples with a depth compare is bound as it is, not copied into a new 50 MiB texture every frame (the memory runaway of GI on, GI_MEMORY.md; title scene flat at 7.5 GB)
+env	NPS5_PSM_TEX_ADDR_CAP=4	gpu=kyty,renderer=metal	with the GI probes on: at most 4 live read-only textures per address (the recommended value of the GI memory fix)
+env	NPS5_PSM_VIEW_CAP=32	gpu=kyty,renderer=metal	with the GI probes on: at most 32 cached texture views per surface (the recommended value of the GI memory fix)
+# ---- v1.5.3 candidates, OFF (delete the leading "#off " to switch a row on; each waits for the run or look named in it; the first three change shader texts = `nps5 cache prepare` again)
+#off env	KK_KEEP_INF=1	gpu=kyty	KosmicKrisp 0055: the normal maps keep both axes (KYTY_GPU_ACCURACY=low loses one in 117 of 190 captured pixel shaders, 79 % of the draws); about +0.1 ms; waits for the USER's look
+#off env	KK_FAST_TRIG=1	gpu=kyty	KosmicKrisp 0054: fast sin and cos in the plants' programs (-12 to -21 % of them on an M6, 0 of all captured outputs differ; Sky Garden about -1.8 ms, estimated); waits for the A-B-A on an M5
+#off env	KYTY_WIND_STEPS=off	gpu=kyty	plants stand still (no wind sway; they still bend when pushed), Sky Garden -3 to -5 ms, estimated; waits for the USER's look
+#off env	KYTY_CP_LEAN=1	gpu=kyty	the lean draw commit: 2 to 4 ms less command-thread work per frame, estimated; waits for its check run and an A-B-A
 env_forbidden	KYTY_EOP_TIMESTAMPS=gpu	Metal counter heaps: kernel panic 2026-11-16
 env_forbidden	APS5_PROFILE_GPU	GPU timestamp counter-heap profiling
 env_forbidden	APS5_PROFILE_PASSES	GPU timestamp counter-heap profiling
@@ -261,3 +269,80 @@ fact.scene_mode_site	0x77bcecc
 fact.level0_size_sites	0x77be670 0x74cef60
 fact.level_open_s	24-30
 fact.picture_after_first_frame_s	40-66
+
+# ---- the Metal renderer (docs/renderers.md): who may choose it, what a start uses, and every word it is played with
+metal_renderer	open	-	still new. If something looks wrong, report it (nps5 doctor shows the renderer line)
+# v2.0 (USER 2026-12-14): Metal is the only renderer there is, so this is the default on every Mac (no mac=tested / ram>= condition, nothing to fall back to).
+renderer	metal	-	v2.0 ships the Metal renderer only (USER 2026-12-14): Metal is this title's default
+env	KEEL_CP_WAKE_PARITY=1	gpu=kyty,runtime=keel	ASTRO wake parity on Keel
+env	NPS5_KYTY_PSM=1	gpu=kyty,renderer=metal	names the renderer for scripts and logs
+env	NPS5_PSM_PLAY=1	gpu=kyty,renderer=metal	the library's preset for play; every word of it is a row here, so that all it adds is that nothing turns the GPU guard off
+env	NPS5_PSM_GUARD_ON=1	gpu=kyty,renderer=metal	the GPU guard: a GPU that stops answering ends the game, not the Mac's screen
+env	NPS5_PSM_NATIVE_MESH_INDIRECT=4	gpu=kyty,renderer=metal	mesh draws whose counts the GPU writes are read by the GPU in the same frame, not looked at by the CPU first; each draw site is proven on the CPU path for 3 frames first (S1 promotion 12-15, USER playtest OK; keelstall-gmem-design-2026-12-15 section 3 S1)
+env	NPS5_PSM_MESH_SAFE=1	gpu=kyty,renderer=metal	the safe form of the GPU-side mesh counts (without it the library falls back to the CPU look)
+env	NPS5_PSM_MESH_PROVE=3	gpu=kyty,renderer=metal	frames a draw site is proven on the CPU path before the GPU takes its counts
+env	NPS5_PSM_MESH_BYPASS=2	gpu=kyty,renderer=metal	debris draws that the dissolve governor needs stay on the CPU path (the debris-fade slowdown of mode 4 without it)
+env	NPS5_PSM_MESH_DISSOLVE=1	gpu=kyty,renderer=metal	the debris thinning runs on the GPU, so the game never waits for the CPU to read the piece count (USER playtest release_play_s1_keelpad_1215-2056)
+env	NPS5_PSM_DISSOLVE_STRIDE=6	gpu=kyty,renderer=metal	the debris fade keeps every 6th piece, so the fade does not slow the game down (USER playtest release_play_s1_keelpad_1215-2056)
+env	NPS5_PSM_DISSOLVE_TAIL=1	gpu=kyty,renderer=metal	the last step of the debris fade is kept, so the fade ends cleanly (USER playtest 12-15)
+env	NPS5_PSM_LIST=1	gpu=kyty,renderer=metal	the title's pipeline list is built before the game's first draw
+env	NPS5_PSM_LABELS=auto	gpu=kyty,renderer=metal	the game hears that work is done when it is, without a command buffer for each
+env	NPS5_PSM_LINK=1	gpu=kyty,renderer=metal	vertex outputs that no pixel program reads are left out
+env	NPS5_PSM_BINDLESS=profile	gpu=kyty,renderer=metal	images bound through tables, where this profile has KYTY_BINDLESS=1
+env	NPS5_PSM_LODSTATS=1	gpu=kyty,renderer=metal	texture streaming gets its answers (KYTY_LOD_STATS_MODE=gpu): full texture detail
+env	NPS5_PSM_FRAME_DONE=1	gpu=kyty,renderer=metal	the game does not write over a frame that the GPU still reads
+env	NPS5_PSM_TOUCHED=1	gpu=kyty,renderer=metal	tables that shaders write are not read one submission old
+env	KYTY_MACOS_MENUBAR=1	gpu=kyty,renderer=metal	the Graphics menu, which turns MetalFX off and on while playing
+env	NPS5_PSM_FAST=1	gpu=kyty,renderer=metal	the twelve speed words below in one; each is said as well
+env	NPS5_PSM_THREADS=2	gpu=kyty,renderer=metal	draws are recorded on a thread of their own
+env	NPS5_PSM_SRT_BATCH=1	gpu=kyty,renderer=metal	a program's tables are read in runs
+env	NPS5_PSM_VS_RESET=1	gpu=kyty,renderer=metal	vertex inputs are cleared only as far as they were filled
+env	NPS5_PSM_CODE_HASH=1	gpu=kyty,renderer=metal	program code is hashed again only after a write
+env	NPS5_PSM_QUICK_RESOLVE=1	gpu=kyty,renderer=metal	an address is looked for first where the last one was
+env	NPS5_PSM_QUICK_BIND=1	gpu=kyty,renderer=metal	the texture a descriptor was last
+env	NPS5_PSM_BIND_MEMO=1	gpu=kyty,renderer=metal	what a stage bound last
+env	NPS5_PSM_VERTEX_WAIT=3	gpu=kyty,renderer=metal	a vertex stage waits only for what it reads
+env	NPS5_PSM_SHADER_OPT=12591	gpu=kyty,renderer=metal	cheaper vertex programs; another value builds every shader again
+env	NPS5_PSM_DEPTH_FEEDBACK=1	gpu=kyty,renderer=metal	a pass goes on when its depth is sampled
+env	NPS5_PSM_FLUSH_HOLD=3	gpu=kyty,renderer=metal	fewer command buffers
+env	NPS5_PSM_MESH_RESTART=1	gpu=kyty,renderer=metal	strips with restart markers
+env	NPS5_PSM_FLIP_NOW=1	gpu=kyty,renderer=metal	even motion: the game hears of a flip as soon as its frame is done (only with NPS5_PSM_FRAME_DONE=1)
+env	NPS5_PSM_QUERY_BATCH=1	gpu=kyty,renderer=metal	thousands of occlusion queries a frame in one go: a shorter hitch
+env	NPS5_PSM_QUERY_SKIP=1	gpu=kyty,renderer=metal	and their boxes are not prepared
+env	KYTY_FPS_LIMIT_MILLI=60	gpu=kyty,renderer=metal	USER rule (ASTRO capped at 60, 12-11; v2best 12-13): a fixed 60 fps cap on every renderer and display. auto chose 30 on a 60 Hz screen when a frame took more than 16.7 ms (shipped Metal path, M5) and the v1.5.3 Vulkan library has no KYTY_FPS_AUTOCAP_MAX
+env	KYTY_FPS_AUTOCAP_MAX=60	gpu=kyty	the automatic cap never goes above 60: ProMotion screens 60, 120 Hz screens 60/40/30, 60 Hz screens 60 or 30 as before
+env	NPS5_PSM_FLUSH_DRY=150	gpu=kyty,renderer=metal	a GPU that has run dry gets what is recorded so far: 3 to 4 ms a frame in two levels
+env	KYTY_METALFX=temporal	gpu=kyty,renderer=metal	MetalFX scales the 720p scene up; off: KYTY_METALFX=off, or the Graphics menu
+env	NPS5_PSM_METALFX_JITTER=1	gpu=kyty,renderer=metal	the renderer's own camera jitter for MetalFX: the title's is too small for it, which shows as grain
+env	NPS5_PSM_MFX_DIRECT=1	gpu=kyty,renderer=metal	MetalFX's output is the scene's picture itself, with no copy of it: 25.8 MiB less memory, the same picture, a little less GPU time (11.66 to 11.51 ms a frame)
+env	NPS5_OUTPUT=p1440	gpu=kyty,renderer=metal	the game's output (present) size 2560x1440 instead of its own 3840x2160 (recomp patch output, needs the app built with it; settings key patch.output=p2160 gives 4K back): final pass and present shrink, 0.4 to 0.8 ms GPU a frame; the level title card draws right since recomp fc3abab2 (patches the VideoOut start's display size; r3_p1440b b3 frames)
+env	NPS5_FRAMERATE_UP=1	gpu=kyty,renderer=metal	the game's frame-rate block climbs back at once after a load pulled it down (recomp 67fdc70b; meshnow box 3 mn_fr_*)
+env	NPS5_FRAMERATE_UP_PROBE=1	gpu=kyty,renderer=metal	the climb follows the rate the GPU actually holds (probe), no overshoot (recomp 6e0b4475; meshnow mn_fr_*: mana 0 intervals under 93 % game speed vs 1, 2.8 s vs 3.7 s game time lost)
+env	NPS5_FRAMERATE_VIDEO=scene	gpu=kyty,renderer=metal	a frozen-video tag does not hold the block during play (recomp 6e0b4475; meshnow mn_fr_*); a faster downward move is a known follow-up
+env	NPS5_ASTRO_UPSCALING=metalfx720t	gpu=kyty,renderer=metal	the scene's size for it, read before the renderer is loaded
+env	NPS5_RENDER=720	gpu=kyty,renderer=metal	720p; --env NPS5_RENDER=540 (or ENV in titles/<id>.env): 540p
+env	NPS5_RENDER_LEVELS=*=720	gpu=kyty,renderer=metal	and it stays there (follows NPS5_RENDER): never the larger sizes the game takes for single frames, which show as a flicker
+env	NPS5_PSM_SCALER_ALSO=1280x720,960x540	gpu=kyty,renderer=metal	with --env NPS5_RENDER=auto (720p, 540p below 30 fps): a MetalFX scaler of each size made ahead and kept, so a switch costs no long frame (worst 35-40 ms, not 58-444 ms; b2 M6, speedfill 12-13); 540p -1.5 ms wall, -1.9 ms GPU in Sky Garden. The launcher drops it for a fixed size (one scaler less, ~115 MiB)
+env	NPS5_PSM_SCALER_PREWARM=1	gpu=kyty,renderer=metal	level entry: the MetalFX scaler is made before the level's first frame (its sizes remembered in the cache dir): entryhitch 12-13, entry frame 394-548 ms to 134-153 ms on the laptop with the four words below
+env	NPS5_PSM_WINDOW_BATCH=1	gpu=kyty,renderer=metal	level entry: the memory windows of one flip are published to the GPU in one batch (entryhitch 12-13)
+env	NPS5_PSM_PREMAP=cache	gpu=kyty,renderer=metal	level entry: the windows earlier sessions had are made again, a little each flip, while the level loads; "cache" = the player's own file psm.premap in the Metal cache dir (the launcher fills the path; the first session seeds it) (entryhitch 12-13)
+env	NPS5_PSM_PREMAP_ALL=1	gpu=kyty,renderer=metal	and that list keeps every window of the session, so the level's streaming burst ~150-200 flips after entry is made ahead too (entryhitch 12-13: the second burst, 200-320 ms frames, gone; steady speed unchanged; device peak +~400 MB)
+env	NPS5_PSM_PREMAP_CAP_MB=6144	gpu=kyty,renderer=metal	the most the list makes again (entryhitch 12-13)
+env	NPS5_PSM_PREPARE_WARM_HOLD=1	gpu=kyty,renderer=metal	the first session after nps5 cache prepare waits for the list too, while the journal names no scene yet (astrolist 12-13: a fresh home built 40 of the list's items live at the start without it; with it the first draw waited 2.4 s and nothing was built live); needs a psm library with the word (Kyty psm-astrolist b0839e4e6), an older one ignores it
+env	MallocLargeCache=0	gpu=kyty,renderer=metal	freed large blocks of memory go back to macOS at once: about 260 MB less in one level, the same speed (with Vulkan only where a row above says so)
+env	KYTY_CP_PASS_STATS=0	gpu=kyty,renderer=metal	no statistics in a player's log; a timing run asks for them with --env KYTY_CP_PASS_STATS=1
+env	KYTY_CP_GAP_STATS=0	gpu=kyty,renderer=metal	the same (they cost a little time per draw)
+
+# syncfix 12-13 (v2rc3): the game's own thread priorities reach macOS (audio and frame threads ahead of the pool); needs recomp f95222f6/2981fb04
+env	NPS5_THREAD_PRIO=1	-	the game's thread priorities become host scheduling tiers (its audio feeder, Havok and draw threads ahead of the worker pool): laptop sky_aztec audio underruns 58 -> 0, CP 27.0 -> 24.2 ms, +6.7 % fps, longest frame 59 -> 35 ms (syncfix 12-13); an app built before recomp f95222f6 ignores it
+env	NPS5_SEMA_WAKE=1	-	with NPS5_THREAD_PRIO: a kernel semaphore signal wakes only the waiters it can satisfy (futile wakes of the pool semaphore 412k -> 13k per run; syncfix/guestcpu 12-13); an app built before recomp 12bfb49a ignores it
+env	KEEL_CP_WAIT_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP_CARRY_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro)
+env	KEEL_CP_DRAW_STAGE=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro)
+env	KEEL_CP_FLUSH_ASK=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro)
+env	KEEL_CP_SLICE_DRAIN=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro)
+env	KEEL_CP_WAIT_NOW=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; ASTRO 01.019 box 3 A/B: wall 26.76 -> 25.68 ms, CPU 750 -> 669 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_astro)
+env	KEEL_PAD=1	gpu=kyty,runtime=keel	Keel event-driven pad publish (USER 12-15: two DualSense playtests, Pad felt good; b1 A/B guest-read p50 8.34 -> 4.83 ms, p99 23.68 -> 16.14 ms, 240/240 edges; needs the KEEL_PAD AnyPS5 libnps5_gpu)
+env	KYTY_CFG_BREAK_MERGE=1	gpu=kyty	shader CFG structuring: a break-merge shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; cfgfix-reach: 0 of 180 Sparta and 0 of 427/1728 ASTRO stages changed)
+env	KYTY_CFG_SKIP_ROUTE=1	gpu=kyty	shader CFG structuring: a skip-route shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; same reach result as KYTY_CFG_BREAK_MERGE)

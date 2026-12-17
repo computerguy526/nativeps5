@@ -797,11 +797,15 @@ KK_BARYCENTRIC_EXT	kosmickrisp		vulkan/kk_physical_device.c
 KK_COMPILE_STATS	kosmickrisp		bridge/mtl_compiler.m
 KK_COMPILE_STATS	nativeps5		tests/test_game.py
 KK_DISPATCH_CLAMP	kosmickrisp	indirect dispatch counts above this many thread groups dispatch nothing; default 4194304, `0` = off	vulkan/kk_safety.c
+KK_FAST_TRIG	kosmickrisp	`1` = fp32 sin and cos print as Metal's fast form (patch 0054; default off): same bits below 2^21, an infinite or NaN angle gives 0	vulkan/kk_physical_device.c
+KK_FAST_TRIG	nativeps5		tests/test_kk_pins.py
 KK_FENCE_POLL	kosmickrisp		vulkan/kk_sync.c
 KK_FX_PLAIN_COMPILER	kosmickrisp	1 (default) = the MetalFX scalers and the motion-vector pass compile on a second MTL4Compiler that has no archive serializer (Metal crashes when a compile starts while the serializer writes the archive); 0 = the old single compiler	bridge/mtl_compiler.m
 KK_FX_PLAIN_COMPILER	nativeps5		kosmickrisp/tests/archflush/lint.sh
 KK_GPU_BUSY_LOG	kosmickrisp	diagnostic: GPU busy share and time per commit from Metal commit feedback; no counter heaps	vulkan/kk_queue.c
 KK_GPU_WATCHDOG_S	kosmickrisp	seconds a committed command buffer may stay incomplete before submissions stop, a flight summary is printed and the process exits 70; default 4, `0` = off	vulkan/kk_safety.c
+KK_KEEP_INF	kosmickrisp	`1` = in a shader printed under fast maths, operations on an infinite constant stay right (patch 0055; default off): a guest's sign(x) = saturate(INFINITY * abs(x)) is otherwise lost	vulkan/kk_physical_device.c
+KK_KEEP_INF	nativeps5		tests/test_kk_pins.py
 KK_LIBCACHE_DIR	kosmickrisp		bridge/mtl_compiler.m
 KK_LIBCACHE_DIR	nativeps5		scripts/kk-libcache-build.sh
 KK_LIBKEY_CONTENT	kosmickrisp	prepfast S3: 1 = the metallib key hashes MSL + options + macOS major + GPU, not the KosmicKrisp build	bridge/mtl_compiler.m
@@ -845,6 +849,8 @@ KK_MSL_OVERRIDE_PERIOD	kosmickrisp	<s> = alternate replacement (even phases) and
 KK_MSL_STATS	kosmickrisp		vulkan/kk_shader.c
 KK_MSL_STATS	nativeps5		kosmickrisp/tests/msldrop/run.sh
 KK_MSL_ZERO_INIT_SSA	kosmickrisp		compiler/nir_to_msl.c
+KK_NAN_BITS	kosmickrisp	`1` = a NaN constant prints as its bits instead of the Metal literal `NAN`, which loses the bits of an integer marker (patch 0053; default off, on for PPSA01325)	vulkan/kk_physical_device.c
+KK_NAN_BITS	nativeps5		tests/test_game.py
 KK_NARROW_ENCODER_BARRIER	kosmickrisp	`1` narrows the barrier at the end of a render encoder; measured +0.8 % = noise	vulkan/kk_cmd_buffer.c
 KK_NATIVE_WAVE_OPS	kosmickrisp		vulkan/kk_physical_device.c
 KK_OOM_DUMP	kosmickrisp	`0` suppresses the memory-by-owner dump at the first out-of-memory failure	vulkan/kk_safety.c
@@ -976,6 +982,8 @@ KYTY_BDA_FENCE_FLIP	kyty	gate = flip completion waits for pending fence settles 
 KYTY_BDA_FENCE_FLIP	nativeps5		tests/test_game.py
 KYTY_BDA_FENCE_HISTORY	kyty	<n> synchronous job-program settles certified from the last n fence witnesses (default 0 = off)	src/graphics/host_gpu/renderer/cache/bufferCache.cpp
 KYTY_BDA_FENCE_HISTORY	nativeps5		tests/test_game.py
+KYTY_BDA_FENCE_WALK	kyty	`1` = for the programs of KYTY_BDA_FENCE_WALK_RULES the write fence comes from the frame's own job list read on the host, no GPU drain when the list changes; `verify` (live, default off; needs KYTY_BDA_FENCE=1)	src/graphics/host_gpu/renderer/cache/bufferCache.cpp
+KYTY_BDA_FENCE_WALK_RULES	kyty	which compute programs KYTY_BDA_FENCE_WALK acts on and where each finds its descriptors: `<hash>[+<hash>]:<list>,<table>,<stride>,<offset>,<shift>`	src/graphics/host_gpu/renderer/cache/bufferCache.cpp
 KYTY_BDA_FORCE_SHADERS	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_BDA_HEAPS	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
 KYTY_BDA_HEAP_MB	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
@@ -1012,7 +1020,7 @@ KYTY_BDA_TAGS_GPU_COUNT	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_BDA_TAGS_TRACE	kyty		src/graphics/host_gpu/renderer/cache/bufferCacheTags.cpp
 KYTY_BDA_WRITES	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
 KYTY_BFM_DEFINED	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
-KYTY_BINDING_CROSS_SETTLED	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
+KYTY_BINDING_CROSS_SETTLED	kyty		src/common/liveSwitch.cpp
 KYTY_BINDING_EPOCH_MEMO	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
 KYTY_BINDING_EPOCH_MEMO_VERIFY	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
 KYTY_BINDING_LEAN_MISS	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
@@ -1069,10 +1077,10 @@ KYTY_BINDLESS_USE_LOG	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.
 KYTY_BINDLESS_VERIFY	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
 KYTY_BINDLESS_VIEW_KEY	kyty		src/graphics/host_gpu/renderer/pipeline/bindlessTable.cpp
 KYTY_BINDLESS_WATCH_KEY	kyty		src/graphics/host_gpu/renderer/pipeline/bindlessTable.cpp
-KYTY_BK_ADOPT	kyty		src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
-KYTY_BK_HANDOVER	kyty		src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
-KYTY_BK_LEAN	kyty		src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
-KYTY_BK_RECORD	kyty		src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
+KYTY_BK_ADOPT	kyty		src/common/liveSwitch.cpp
+KYTY_BK_HANDOVER	kyty		src/common/liveSwitch.cpp
+KYTY_BK_LEAN	kyty		src/common/liveSwitch.cpp
+KYTY_BK_RECORD	kyty		src/common/liveSwitch.cpp
 KYTY_BLEND_ALPHA_REMAP	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
 KYTY_BLOCK_SUBRESOURCE_WRITES	kyty		src/graphics/host_gpu/renderer/cache/textureCache.cpp
 KYTY_BORDERLESS	kyty		src/graphics/presentation/window/window.cpp
@@ -1093,6 +1101,7 @@ KYTY_BUFFER_REFRESH_FUSION	kyty		src/graphics/shader/recompiler/ir/passes/Resour
 KYTY_BUNDLE_COMPACT	kyty	SAROS: `1` compacts the command processor's shader bundles; set by the PPSA07631 profile	src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_BUNDLE_COMPACT	ps5recomp		pkg/pack/profile_test.go
 KYTY_BUNDLE_COMPACT_DROP	kyty		src/graphics/guest_gpu/graphicsRun.cpp
+KYTY_BUNDLE_COMPACT_NOWAIT	kyty	`1` = with KYTY_BUNDLE_COMPACT, the compaction keeps every bin while the GPU-written counts cannot be read without a wait (live, default off)	src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_BUNDLE_LOG	kyty		src/graphics/host_gpu/renderer/renderCompute.cpp
 KYTY_BUNDLE_LOG_AFTER_S	kyty		src/graphics/host_gpu/renderer/renderCompute.cpp
 KYTY_CACHE_IDENTITY_DIAG_NEUTRAL	kyty	0 = diagnostic switches (logs, dumps, statistics) count in the program-cache and cache-upgrade identity again, as before v1.5.2; default on: they do not, so a diagnostic run keeps the caches warm	src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
@@ -1117,9 +1126,9 @@ KYTY_CAPTURE_SHADER_DETAILS	nativeps5		titles/kyty-preset.env
 KYTY_CB_METADATA_MATERIALIZE	kyty		src/graphics/host_gpu/renderer/renderDraw.cpp
 KYTY_CB_SHADER_MASK_EXPORTS	kyty		src/graphics/shader/shaderPixelParameter.cpp
 KYTY_CB_SHADER_MASK_EXPORTS	nativeps5		scripts/nps5lib/ovguard.py
-KYTY_CERT_COUNT_LAZY	kyty		src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
+KYTY_CERT_COUNT_LAZY	kyty		src/common/liveSwitch.cpp
 KYTY_CERT_LOG_SUMMARY	kyty		src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
-KYTY_CERT_PREFETCH	kyty		src/graphics/host_gpu/renderer/drawPrep/drawPrep.cpp
+KYTY_CERT_PREFETCH	kyty		src/common/liveSwitch.cpp
 KYTY_CERT_SETTLE	kyty	certificate settle mode: 2 = settle at every flip (default off)	src/graphics/host_gpu/renderer/drawPrep/certSettle.h
 KYTY_CERT_SETTLE	nativeps5		tests/test_game.py
 KYTY_CERT_SETTLE_GUARD	kyty	1 = a certificate settle publishes only after a quiet streak (with KYTY_CERT_SETTLE_MS)	src/graphics/host_gpu/renderer/drawPrep/certSettle.h
@@ -1175,8 +1184,9 @@ KYTY_COMPUTE_WAVE64	kyty		src/graphics/presentation/window/vulkanWindow.cpp
 KYTY_CONDEXEC_LOG	kyty		src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_CONDEXEC_SYNC	kyty		src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_CONTEXT_CLEAR_DEFAULTS	kyty		src/graphics/guest_gpu/command_processor/pm4Handlers.cpp
-KYTY_CONT_KERNEL	kyty		src/graphics/host_gpu/renderer/renderDraw.cpp
-KYTY_CONT_KERNEL_INPLACE	kyty		src/graphics/host_gpu/renderer/renderDraw.cpp
+KYTY_CONT_KERNEL	kyty		src/common/liveSwitch.cpp
+KYTY_CONT_KERNEL_INPLACE	kyty		src/common/liveSwitch.cpp
+KYTY_CONT_KERNEL_OTHER	kyty		tests/LiveSwitchTests.cpp
 KYTY_COPY_GUARD	kyty		src/graphics/host_gpu/renderer/copyGuard.cpp
 KYTY_COPY_SLICES	kyty	1 = multi-slice 3D image copies are split into one-slice copies (default off; any value but 0 is on)	src/graphics/host_gpu/renderer/copyGuard.cpp
 KYTY_COPY_SLICES	nativeps5		tests/test_game.py
@@ -1222,6 +1232,7 @@ KYTY_CP_GAP_STATS	kyty	`1` logs exclusive time of the command-processor thread p
 KYTY_CP_GAP_STATS	nativeps5		tests/test_game.py
 KYTY_CP_GAP_STATS_INTERVAL_MS	kyty		src/graphics/host_gpu/renderer/drawPrep/cpGaps.cpp
 KYTY_CP_LEAD_MAX_MS	kyty	command processor lead bound over the GPU in ms (0 off; ASTRO BOT profile 16)	src/graphics/guest_gpu/graphicsRun.cpp
+KYTY_CP_LEAN	kyty	the thirteen lean-commit switches together: `1` on, `verify` / `check` compare instead of timing (start-up or live, default off)	src/common/liveSwitch.cpp
 KYTY_CP_OP_STATS	kyty		src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_CP_OWNED_COUNTERS	kyty		src/graphics/host_gpu/renderer/drawPrep/ownedCounters.h
 KYTY_CP_OWNED_COUNTERS	nativeps5		titles/kyty-preset.env
@@ -1275,6 +1286,11 @@ KYTY_CP_WRITE_LOG	kyty		src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_CP_WRITE_THROUGH	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
 KYTY_CRUZ_STATS	kyty		src/common/cruzStats.h
 KYTY_CS_BIND_LOG	kyty		src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_CS_CADENCE	kyty	`<hash>[+<follower>]:<N>` = a compute kernel runs every Nth frame, its last output stays (default off)	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_CS_CADENCE_CENSUS	kyty	diagnostic: whether a kernel's outputs would allow KYTY_CS_CADENCE	src/graphics/host_gpu/renderer/csCadenceHooks.h
+KYTY_CS_CADENCE_CENSUS_AFTER	kyty	diagnostic: first frame of KYTY_CS_CADENCE_CENSUS	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_CS_CADENCE_CENSUS_FRAMES	kyty	diagnostic: frames of KYTY_CS_CADENCE_CENSUS	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_CS_CADENCE_CYCLE	kyty	test: `<s>:<N>:<N>` = the N of KYTY_CS_CADENCE changes every s seconds	src/graphics/host_gpu/renderer/renderCompute.cpp
 KYTY_CS_CAPTURE	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
 KYTY_CS_CAPTURE_AFTER_S	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
 KYTY_CS_CAPTURE_DIR	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
@@ -1667,7 +1683,7 @@ KYTY_FRAME_FENCE	kyty		src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_FRAME_START_LIMIT	kyty		src/graphics/presentation/videoOut.cpp
 KYTY_FRAME_START_SLACK_MS	kyty	frame cap that holds the game at its frame start instead of queueing finished frames; prototype, off	src/graphics/presentation/videoOut.cpp
 KYTY_FRAME_TIMES_LOG	kyty		src/common/hangTrace.cpp
-KYTY_FRAME_TIMES_LOG	nativeps5		scripts/nps5lib/run.py
+KYTY_FRAME_TIMES_LOG	nativeps5		scripts/nps5lib/profdrift.py
 KYTY_FRAME_TRACE	kyty		src/graphics/host_gpu/renderer/renderCompute.cpp
 KYTY_FULLSCREEN_EXCLUSIVE	kyty		src/graphics/presentation/window/vulkanWindow.cpp
 KYTY_FUNCTION_ARRAY_SHRINK	kyty		src/common/u59Preset.cpp
@@ -1687,6 +1703,13 @@ KYTY_GDS_INTERRUPT_QUEUED	kyty		src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_GDS_M0_BASE	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_GDS_TRACE	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
 KYTY_GFX_SLICE_DRAWS	kyty		src/graphics/guest_gpu/graphicsRun.cpp
+KYTY_GI_STANDIN	kyty	the constant indirect-light fill (KYTY_CS_INPUT_FILL) follows a sampled image per level (default off)	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_GI_STANDIN_FOG	kyty	fog fill entries KYTY_GI_STANDIN scales too (`<hash>:<slot>:<power>,...`)	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_GI_STANDIN_FOG_NOSIGNAL	kyty	the fog factor on levels that bind no ambient probe (default: the constant)	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_GI_STANDIN_NOSIGNAL	kyty	the fill luma on levels that bind no ambient probe (default: the constant fill)	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_GI_STANDIN_NOSIGNAL_CS	kyty	a compute program dispatched only in levels whose probe is not usable (default none)	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_GI_STANDIN_ON	kyty	`0` puts the constant fill back (live, default 1 = KYTY_GI_STANDIN acts)	src/graphics/host_gpu/renderer/renderCompute.cpp
+KYTY_GI_STANDIN_TARGETS	kyty	the fill entries KYTY_GI_STANDIN acts on (`<hash>:<slot>,...`)	src/graphics/host_gpu/renderer/renderCompute.cpp
 KYTY_GPU_ACCURACY	kyty	high (exact) | normal (selective precision) | low (fast math outside the deny list; v1.1.2 profile default)	src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_GPU_ACCURACY	nativeps5		scripts/nps5lib/ovguard.py
 KYTY_GPU_ACCURACY_EXTRA	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
@@ -1956,7 +1979,7 @@ KYTY_LAUNCH_WAIT_BEFORE_ENTRY	kyty		src/graphics/host_gpu/renderer/pipeline/ue5C
 KYTY_LAUNCH_WAIT_BEFORE_ENTRY	nativeps5		scripts/nps5lib/cache.py
 KYTY_LAYER_CLAMP	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_LAYOUT_INTERN	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineLayoutCache.cpp
-KYTY_LAZY_FIND_BUFFER	kyty	diagnostic: lazy buffer lookup switch of the first-touch work (default off)	src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
+KYTY_LAZY_FIND_BUFFER	kyty	diagnostic: lazy buffer lookup switch of the first-touch work (default off)	src/common/liveSwitch.cpp
 KYTY_LDS_ATOMIC_ORDER	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_LDS_DEVICE_BUFFER	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_LDS_DEVICE_BUFFER_MB	kyty		src/graphics/host_gpu/renderer/renderCompute.cpp
@@ -1969,7 +1992,7 @@ KYTY_LEVEL_RELEASE_FACTOR_PCT	kyty	KYTY_LEVEL_RELEASE: budget factor in the wind
 KYTY_LEVEL_RELEASE_GRACE_MS	kyty	KYTY_LEVEL_RELEASE: wait after the level boundary before the window opens, ms (default 3000)	src/hybrid/kytyGpuBridge.cpp
 KYTY_LEVEL_RELEASE_MIN_PCT	kyty	KYTY_LEVEL_RELEASE: the window opens only above this percent of the memory limit (default 60, 10-98)	src/hybrid/kytyGpuBridge.cpp
 KYTY_LEVEL_RELEASE_WINDOW_MS	kyty	KYTY_LEVEL_RELEASE: window length, ms (default 6000, 500-120000)	src/hybrid/kytyGpuBridge.cpp
-KYTY_LIB	nativeps5		scripts/nps5lib/run.py
+KYTY_LIB	nativeps5		scripts/nps5lib/renderer.py
 KYTY_LIGHT_GRID_CAP	kyty		src/graphics/host_gpu/renderer/cache/textureCache.cpp
 KYTY_LIGHT_GRID_GUEST	kyty		src/graphics/host_gpu/renderer/cache/textureCache.cpp
 KYTY_LIGHT_GRID_PROBE	kyty		src/graphics/host_gpu/renderer/cache/textureCache.cpp
@@ -2013,6 +2036,7 @@ KYTY_LOG_CONSOLE	nativeps5		tests/test_game.py
 KYTY_LOOP_GUARD	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_LOOP_GUARD_SHADERS	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_MACOS_MENUBAR	kyty	`1` puts Kyty's menu bar (Quit, Fullscreen, Overlay, MetalFX upscaling and frame generation) in place of the application's main menu; default off. With it on, the MetalFX choices are saved to metalfx_menu.cfg in the settings folder, which is neither read nor written under an nps5 run (NPS5_TITLE_RUN, NPS5_RUN_TAG or NPS5_RUN_CLASS set); KYTY_METALFX and KYTY_METALFX_FG win over the saved choice	src/graphics/presentation/window/macosMenuConfig.h
+KYTY_MACOS_MENUBAR	nativeps5		tests/test_renderer.py
 KYTY_MAD_EXACT_SHADERS	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
 KYTY_MAD_FLUSH	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_MAD_MODE	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
@@ -2075,6 +2099,7 @@ KYTY_METALFX_UE	nativeps5		tests/test_game.py
 KYTY_METALFX_UE_ROLES	kyty	fsr30 slots: `color=<shader hash>:<slot>,depth=..,motion=..:uv,output=..,keep=<hash>`; which resource-table slot of the FSR 3.0 block is which	src/graphics/host_gpu/renderer/metalfx.cpp
 KYTY_METALFX_UE_ROLES	nativeps5		tests/test_game.py
 KYTY_METALFX_UE_SKIP	kyty	`1` skips the FSR3 dispatches when MetalFX takes the slot	src/graphics/host_gpu/renderer/metalfx.cpp
+KYTY_METAL_LIB	nativeps5	titles/<id>.env: the Metal renderer's library for one title	scripts/nps5lib/renderer.py
 KYTY_META_CLEAR_COVER	kyty		src/graphics/host_gpu/renderer/cache/textureCache.cpp
 KYTY_META_CLEAR_LOG	kyty		src/graphics/host_gpu/renderer/renderCompute.cpp
 KYTY_META_CLEAR_MEMO	kyty		src/graphics/host_gpu/renderer/cache/textureCache.cpp
@@ -2213,7 +2238,7 @@ KYTY_OPUS_MULTISTREAM	kyty		src/libs/ajm/opus_decoder.h
 KYTY_ORDERED_APPEND	kyty		src/graphics/host_gpu/renderer/renderCompute.cpp
 KYTY_OTHER	kyty		tests/LauncherConfigurationTests.cpp
 KYTY_PACER	kyty	<fps> frame pacer at the given rate (e.g. 30; default off; live switch)	src/graphics/presentation/videoOut.cpp
-KYTY_PACER	nativeps5		tests/test_game.py
+KYTY_PACER	nativeps5		scripts/nps5lib/renderer.py
 KYTY_PACER_MIN	kyty		src/graphics/presentation/videoOut.cpp
 KYTY_PACE_LOG	kyty		src/common/paceLog.cpp
 KYTY_PACKED_TEXTURES	kyty		src/graphics/guest_gpu/gpu_format.cpp
@@ -2242,6 +2267,7 @@ KYTY_PIPELINE_ADOPT	nativeps5		tests/test_game.py
 KYTY_PIPELINE_ADOPT_MAX	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
 KYTY_PIPELINE_CACHE_PATH	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
 KYTY_PIPELINE_CACHE_PATH	nativeps5		scripts/nps5lib/cache.py
+KYTY_PIPELINE_CACHE_RELEASE	kyty	`1` keeps the prepared shader caches in their files instead of in memory: as KYTY_DRIVER_CACHE_PERSIST_MAP=1 plus the translated programs; use it with KK_MSL_COMPRESS=1 (default 0)	src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
 KYTY_PIPELINE_CACHE_SAVE	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
 KYTY_PIPELINE_CACHE_SAVE	nativeps5		tests/test_game.py
 KYTY_PIPELINE_CACHE_SAVE_INTERVAL_S	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
@@ -2345,7 +2371,7 @@ KYTY_PLAIN	nativeps5		tests/test_pack_standalone_app.py
 KYTY_PM4_BARRIERS	kyty		src/graphics/host_gpu/renderer/context.cpp
 KYTY_POINT_INTEGER_IMAGES	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_POPS_INTERLOCK	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
-KYTY_POP_READY_FAST	kyty		src/graphics/host_gpu/renderer/commandScheduler.cpp
+KYTY_POP_READY_FAST	kyty		src/common/liveSwitch.cpp
 KYTY_POSITION_SLICE_LDS	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_POWER_SAVER	kyty		src/libs/libKernel.cpp
 KYTY_PRECISE_COND_WAITS	kyty		src/kernel/pthread.cpp
@@ -2471,7 +2497,7 @@ KYTY_READ_RELAX_SPAN_KB	kyty	span in KiB that KYTY_READ_RELAX relaxes per fault	
 KYTY_REALTIME_CLOCK	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_REBIND_AFTER_JOIN	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
 KYTY_REBIND_AFTER_JOIN	nativeps5		titles/kyty-preset.env
-KYTY_REBIND_LEAN	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
+KYTY_REBIND_LEAN	kyty		src/common/liveSwitch.cpp
 KYTY_RECORDER_DESCRIPTOR_SETS	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
 KYTY_RECORDER_DESCRIPTOR_SETS	nativeps5		titles/kyty-preset.env
 KYTY_REFUSED_PROGRAMS	kyty	file of programs the recompiler refused with a fatal error in an earlier start (one `0x<hash>` per line, then the first line of the error): the shader precompile skips them, counts them (`N of refused programs`) and logs the first 8 by hash. A fatal error while a program is translated appends it. OFF unless set: `1` = `<KYTY_PROGRAM_CACHE_PATH>.refused`, another value = that path; `0` or empty = off. nps5 sets `1` for code=ue5 titles only (SAROS), never ASTRO; delete a line to retry a program	src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
@@ -2684,7 +2710,7 @@ KYTY_SKIP_INACTIVE_PS	kyty		src/graphics/host_gpu/renderer/debug.cpp
 KYTY_SKIP_INVALID	kyty		src/common/skipInvalid.h
 KYTY_SKIP_OCCLUSION_VISIBLE	kyty		src/graphics/host_gpu/renderer/renderDraw.cpp
 KYTY_SKIP_SHADER_HASHES	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
-KYTY_SKIP_TARGETS_MEMO	kyty		src/graphics/host_gpu/renderer/renderDraw.cpp
+KYTY_SKIP_TARGETS_MEMO	kyty		src/common/liveSwitch.cpp
 KYTY_SKIP_UNDECODABLE	kyty		src/graphics/shader/recompiler/frontend/decode/ShaderDecoder.cpp
 KYTY_SMALL_CPU_RULE	kyty		src/common/topologyRule.cpp
 KYTY_SMOKE_BAD_SCRIPT	anyps5		core/libs/nps5/tests/kyty_host_smoke.c
@@ -2715,6 +2741,7 @@ KYTY_SPIRV_VARIANT	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.c
 KYTY_SPIRV_VARIANT_LIVE	kyty		src/graphics/host_gpu/renderer/pipeline/pipelineCache.cpp
 KYTY_SPLIT_DPP_LANE	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_SPLIT_LDS_WRITE_SYNC	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
+KYTY_SPV_DUMP_PLAN	kyty	tool (kyty_spv_dump): `1` prints a program's resource plan, `2` also the decoded program	tools/spirv-dump/kytySpvDump.cpp
 KYTY_SRGB8_DECODE	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_SRGB8_VIEW	kyty		src/graphics/guest_gpu/gpu_format.cpp
 KYTY_SRT_ARITHMETIC_TAPES	kyty		src/graphics/shader/recompiler/ir/passes/SrtWalker.cpp
@@ -3025,6 +3052,8 @@ KYTY_WAVE64_WARPS_LOG	kyty		src/graphics/host_gpu/renderer/pipeline/cacheIdentit
 KYTY_WIDE_FILL_CLEAR	kyty		src/graphics/host_gpu/renderer/cache/textureCache.cpp
 KYTY_WINDOW_FULLSCREEN	kyty		src/hybrid/kytyGpuBridge.cpp
 KYTY_WINDOW_STEPPED	kyty		src/hybrid/kytyGpuBridge.cpp
+KYTY_WIND_STEPS	kyty	foliage lever wind detail, `0` (default: the game's own step count), `1` or `2`: the vertex programs with a `steps` row in KYTY_FOLIAGE_FILE bend a plant in that many steps per branch (fewer = cheaper, straighter bends); `off`: no sway, plants stand still and bend only when something pushes them	src/graphics/host_gpu/renderer/foliageLever.cpp
+KYTY_WIND_STEPS_KEY	kyty	`1` (default off; needs KYTY_SCENE_KEYS=1 for the key): Shift+4 cycles the wind detail live (the game's, 1 step, no sway) and the pipeline list prepare builds all three	src/graphics/host_gpu/renderer/foliageLever.cpp
 KYTY_WORKGROUP_IMAGES	kyty		src/graphics/shader/recompiler/CodegenOptions.cpp
 KYTY_WRITE_DATA_GPU	kyty		src/graphics/guest_gpu/graphicsRun.cpp
 KYTY_WRITE_DATA_GPU_PAGE	kyty		src/graphics/host_gpu/renderer/cache/bufferCache.cpp
@@ -3093,6 +3122,9 @@ NPS5_API_TOKEN	nativeps5		tests/test_bugreport.py
 NPS5_APP0_DIR	kyty		src/graphics/presentation/window/macosMenuConfig.h
 NPS5_APP0_DIR	nativeps5	the title's dump folder (read-only), mounted as /app0	scripts/playroom-start-level.sh
 NPS5_APP0_DIR	ps5recomp	the title's dump folder (read-only), mounted as /app0	pkg/cli/cli.go
+NPS5_APR_PARALLEL	ps5recomp	`1` runs the title's file reads several at a time, order kept (default 0)	pkg/runtime/modules/libSceAmpr/nps5_ampr.c
+NPS5_APR_STATS	ps5recomp	`1` prints one line a second about file reads while there are any (default 0)	pkg/runtime/modules/libSceAmpr/nps5_ampr.c
+NPS5_APR_WORKERS	ps5recomp	NPS5_APR_PARALLEL: reads at a time, 1-16 (default 4)	pkg/runtime/modules/libSceAmpr/nps5_ampr.c
 NPS5_ASM	ps5recomp		pkg/cli/asmpipe.go
 NPS5_ASTRO_CHEAT_JUMP	ps5recomp	cheat (opt-in, default off): `1` = infinite jumps on ASTRO BOT 01.007 / 01.019 (the air jump is never recorded as used; side effect: no hover). Also the in-game key 0 with NPS5_CHEAT_KEYS=1	pkg/emitter/patchcheats_test.go
 NPS5_ASTRO_DYNRES	ps5recomp		pkg/emitter/patchstart_test.go
@@ -3102,6 +3134,7 @@ NPS5_ASTRO_GI_PROBES_OFF	ps5recomp	ASTRO BOT EU 01.019 patch point gi_probes (lo
 NPS5_ASTRO_GODMODE	ps5recomp	cheat (opt-in, default off): `1` = invincible on ASTRO BOT 01.007 / 01.019 (hits are refused; falls and kill volumes still respawn). Also the in-game key - with NPS5_CHEAT_KEYS=1	pkg/emitter/patchcheats_test.go
 NPS5_ASTRO_REALTIME	nativeps5		tests/compare_env.sh
 NPS5_ASTRO_REALTIME	ps5recomp		pkg/runtime/modules/libSceAnyPS5/nps5_anyps5.c
+NPS5_ASTRO_UPSCALING	nativeps5		tests/test_renderer.py
 NPS5_ASTRO_UPSCALING	ps5recomp	ASTRO BOT upscaling setting: off (native 1080p) | metalfx900 | metalfx720 | metalfx720t | gameres720 (01.019: game temporal upscale + KYTY_SHARPEN, default since v1.5.0; 01.007 keeps metalfx720)	pkg/cli/settingsdialog_test.go
 NPS5_AUDIO_CAPTURE	ps5recomp		pkg/runtime/modules/libSceAudioOut/nps5_audio_capture.c
 NPS5_AUDIO_NULL	nativeps5	`1` silent audio device; the default in run-title.sh	scripts/nps5lib/run.py
@@ -3114,12 +3147,15 @@ NPS5_AVLOOP_COUNT	ps5recomp		tests/avloop/avloop_unit.cpp
 NPS5_AVPLAYER_CLOSE_CALLER_CTX	ps5recomp		pkg/pack/profile_test.go
 NPS5_AVPLAYER_DEC_THREADS	ps5recomp	video decode threads (default 4; 1 = one thread; 2..16)	pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
 NPS5_AVPLAYER_HOLD	ps5recomp	fetched video buffers kept away from the decoder (default 2, capped by the number of frame buffers)	pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
+NPS5_AVPLAYER_HOST_WRITE	ps5recomp		pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
+NPS5_AVPLAYER_JUMP_EVENT	ps5recomp		pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
 NPS5_AVPLAYER_LOG	ps5recomp	`1` logs each video stream and its first three frames (sizes, pitch, crops, guest address)	pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
 NPS5_AVPLAYER_PITCH_ALIGN	ps5recomp	`=<n>` row pitch alignment of video frames from the AvPlayer HLE; default 256 for PS5 images (64 smeared 880-wide clips, docs/reference/rendering.md)	pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
 NPS5_AVPLAYER_SYNC_LEGACY	ps5recomp	1 = old video delivery (one frame per poll, no pacing in sync mode NONE, one decode thread)	pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
 NPS5_AVPLAYER_SYNC_TOL_MS	ps5recomp	how early a video frame may be shown (default 8 ms)	pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
 NPS5_AVPLAYER_UNITY	nativeps5		tests/test_game.py
 NPS5_AVPLAYER_UNITY	ps5recomp		pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
+NPS5_AVPLAYER_UNPACED	ps5recomp		pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
 NPS5_AVPLAYER_VT	ps5recomp		pkg/runtime/modules/libSceAvPlayer/avplayer_vt.h
 NPS5_AVPLAYER_VTRACE	ps5recomp	1 = log every video frame and a timing summary	pkg/runtime/modules/libSceAvPlayer/ps4_avplayer.cpp
 NPS5_AVPLAYER_VT_FAIL_AT	ps5recomp		pkg/runtime/modules/libSceAvPlayer/avplayer_vt.h
@@ -3164,6 +3200,7 @@ NPS5_DUMP_MAP	ps5recomp		pkg/runtime/core/recomp_runtime.c
 NPS5_DUMP_PCMAP	ps5recomp		pkg/runtime/core/nps5_diag.c
 NPS5_EH_TRACE	ps5recomp		pkg/runtime/core/nps5_eh.c
 NPS5_ENTRY_DIR	ps5recomp	the entry repository (nativeps5) checkout `nps5 build` finds scripts/gamepack.py in	pkg/pack/gamezip.go
+NPS5_EXIT_REASON	nativeps5	a file the Metal renderer writes one line into before it ends the process (nps5 run: <run dir>/exit-reason.txt; docs/renderers.md)	scripts/nps5lib/profdrift.py
 NPS5_EXPLAIN_ADDRS	ps5recomp		pkg/disasm/cfg.go
 NPS5_EXTRA_ENV	nativeps5		tests/compare_env.sh
 NPS5_FLOWERS	nativeps5	`off` (or `0`) = no flowers (same as `nps5 run --flowers off`; default `on`): the profile's flowers-only drawskip rows are skipped by Kyty from the first frame; for weaker / 16 GB Macs; Kyty only; a title without such rows starts unchanged with a warning	scripts/nps5lib/run.py
@@ -3280,6 +3317,7 @@ NPS5_KYTY_FAULT_LOG	ps5recomp	`=<n>` logs the slowest n faults with opcode and c
 NPS5_KYTY_GPU_LIB	nativeps5	path of kyty_gpu.dylib when NPS5_GPU=kyty	scripts/build.sh
 NPS5_KYTY_GPU_LIB	ps5recomp	path of kyty_gpu.dylib when NPS5_GPU=kyty	pkg/pack/launchenv_test.go
 NPS5_KYTY_LAZY_START	ps5recomp		pkg/runtime/modules/libSceAnyPS5/nps5_kyty.c
+NPS5_KYTY_METAL_LIB	nativeps5	the Metal renderer's library (default: kyty_gpu_psm.dylib beside the Vulkan one)	scripts/nps5lib/renderer.py
 NPS5_KYTY_NO_DRIVER_DMEM	ps5recomp		pkg/runtime/modules/libSceAnyPS5/nps5_kyty.c
 NPS5_KYTY_NO_SHUTDOWN	ps5recomp		pkg/runtime/modules/libSceAnyPS5/nps5_kyty.c
 NPS5_KYTY_OPTIN_ROUTES	ps5recomp	1 = the four opt-in Kyty routes are bound (needs a Kyty with seam rows 142-145)	pkg/runtime/modules/libSceAnyPS5/nps5_kyty.c
@@ -3444,6 +3482,49 @@ NPS5_PREPARE_STABLE_KEYS	nativeps5	prepfast S3: 1 = archive stamp, library key a
 NPS5_PROFILES	ps5recomp		pkg/pack/profile.go
 NPS5_PRX_ENTRY_ARGS	nativeps5		tests/test_game.py
 NPS5_PRX_ENTRY_ARGS	ps5recomp		pkg/runtime/modules/libkernel/ps4_sysmodule.c
+NPS5_PSM_BINDLESS	kyty	Metal renderer: `0`, `1` or `profile` (as KYTY_BINDLESS says): images bound through tables	src/graphics/psm/psm_bind.mm
+NPS5_PSM_BIND_MEMO	kyty	Metal renderer: what a stage bound last is looked at first	src/graphics/psm/psm_bind.mm
+NPS5_PSM_BLOCK_VIEWS	kyty	Metal renderer: texture pages that a kernel writes as plain words are seen as compressed blocks	src/graphics/psm/psm_device.mm
+NPS5_PSM_CACHE_DIR	kyty	the Metal renderer's shader cache (nps5 run: <scratch>/cache/<id>/metal)	src/graphics/psm/psm_device.mm
+NPS5_PSM_CACHE_DIR	nativeps5		scripts/nps5lib/renderer.py
+NPS5_PSM_CODE_HASH	kyty	Metal renderer: program code is hashed again only after a write	src/graphics/psm/psm_settings.h
+NPS5_PSM_DEPTH_FEEDBACK	kyty	Metal renderer: a pass goes on when its depth is sampled	src/graphics/psm/psm_pass.mm
+NPS5_PSM_FAST	kyty	Metal renderer: the speed words in one (default off; a word that is set itself wins)	src/graphics/psm/psm_device.mm
+NPS5_PSM_FLIP_NOW	kyty	Metal renderer: even motion: the game hears of a flip as soon as its frame is done (only with NPS5_PSM_FRAME_DONE=1)	src/graphics/psm/psm_device.mm
+NPS5_PSM_FLUSH_DRY	kyty	Metal renderer: `<draws>`: a GPU that has run dry gets what is recorded once that many draws are (0, default: off)	src/graphics/psm/psm_draw.mm
+NPS5_PSM_FLUSH_HOLD	kyty	Metal renderer: fewer command buffers	src/graphics/psm/psm_sync.mm
+NPS5_PSM_FRAME_DONE	kyty	Metal renderer: the game does not write over a frame that the GPU still reads	src/graphics/psm/psm_device.mm
+NPS5_PSM_GUARD	kyty	the GPU guard's own switch, 1 (default); nps5 run refuses 0	src/graphics/psm/psm_guard.mm
+NPS5_PSM_GUARD	nativeps5		scripts/nps5lib/run.py
+NPS5_PSM_GUARD_DIR	kyty	where its GPU guard keeps its report and its list of refused shaders	src/graphics/psm/psm_guard.mm
+NPS5_PSM_GUARD_DIR	nativeps5		scripts/nps5lib/renderer.py
+NPS5_PSM_GUARD_ON	kyty	Metal renderer: the GPU guard: a GPU that stops answering ends the game (exit 88), not the Mac's screen; nps5 run refuses 0	src/graphics/psm/psm_device.mm
+NPS5_PSM_GUARD_ON	nativeps5		scripts/nps5lib/run.py
+NPS5_PSM_HTILE_EXPAND	kyty	Metal renderer: HTILEs that draws wrote read as the depth block leaves them (expanded word before the first kernel that binds them)	src/graphics/psm/psm_target.mm
+NPS5_PSM_LABELS	kyty	Metal renderer: the game hears that work is done when it is, without a command buffer for each	src/graphics/psm/psm_device.mm
+NPS5_PSM_LINK	kyty	Metal renderer: vertex outputs that no pixel program reads are left out	src/graphics/psm/psm_device.mm
+NPS5_PSM_LIST	kyty	Metal renderer: the title's pipeline list is built before the game's first draw	src/graphics/psm/psm_device.mm
+NPS5_PSM_LISTS	nativeps5		scripts/nps5lib/renderer.py
+NPS5_PSM_LODSTATS	kyty	Metal renderer: texture streaming gets its answers (KYTY_LOD_STATS_MODE=gpu): full texture detail	src/graphics/psm/psm_device.mm
+NPS5_PSM_MESH_RESTART	kyty	Metal renderer: strips with restart markers	src/graphics/psm/psm_draw.mm
+NPS5_PSM_METALFX_JITTER	kyty	Metal renderer: `1`: its own camera jitter for MetalFX temporal, where the title's is too small for it	src/graphics/psm/psm_upscale.mm
+NPS5_PSM_NATIVE_MESH_INDIRECT	kyty	Metal renderer: `0` (default): mesh draws whose counts the GPU writes are looked at by the CPU first	src/graphics/psm/psm_device.mm
+NPS5_PSM_PACING	kyty	Metal renderer: frames come on the screen at the rate KYTY_PACER holds the game to	src/graphics/psm/psm_device.mm
+NPS5_PSM_PACING	nativeps5		tests/test_renderer.py
+NPS5_PSM_PLAY	kyty	Metal renderer: what a person plays with, in one word; also keeps the GPU guard on (profiles say each word as well)	src/graphics/psm/psm_device.mm
+NPS5_PSM_PLAY	nativeps5		scripts/nps5lib/renderer.py
+NPS5_PSM_PLAY_ENV	nativeps5		tests/test_renderer.py
+NPS5_PSM_QUERY_BATCH	kyty	Metal renderer: thousands of occlusion queries a frame in one go: a shorter hitch	src/graphics/psm/psm_sync.mm
+NPS5_PSM_QUERY_SKIP	kyty	Metal renderer: the boxes of occlusion queries are not prepared (with NPS5_PSM_QUERY_BATCH=1)	src/graphics/psm/psm_draw.mm
+NPS5_PSM_QUICK_BIND	kyty	Metal renderer: the texture a descriptor was last is looked at first	src/graphics/psm/psm_texture.mm
+NPS5_PSM_QUICK_RESOLVE	kyty	Metal renderer: an address is looked for first where the last one was	src/graphics/psm/psm_memory.mm
+NPS5_PSM_SETTINGS_H	nativeps5	tests: the Metal renderer's psm_settings.h, to check its presets against the profiles	tests/test_renderer.py
+NPS5_PSM_SHADER_OPT	kyty	Metal renderer: cheaper vertex programs; another value builds every shader again	src/graphics/psm/psm_shader.mm
+NPS5_PSM_SRT_BATCH	kyty	Metal renderer: a program's tables are read in runs	src/graphics/psm/psm_program.cpp
+NPS5_PSM_THREADS	kyty	Metal renderer: draws are recorded on a thread of their own	src/graphics/psm/psm_draw.mm
+NPS5_PSM_TOUCHED	kyty	Metal renderer: tables that shaders write are not read one submission old	src/graphics/psm/psm_device.mm
+NPS5_PSM_VERTEX_WAIT	kyty	Metal renderer: a vertex stage waits only for what it reads	src/graphics/psm/psm_sync.mm
+NPS5_PSM_VS_RESET	kyty	Metal renderer: vertex inputs are cleared only as far as they were filled	src/graphics/psm/psm_settings.h
 NPS5_PTHREAD_ATTR_REAL	nativeps5		tests/test_game.py
 NPS5_PTHREAD_ATTR_REAL	ps5recomp		pkg/runtime/kernel/threading/ps4_threading.c
 NPS5_PTHREAD_EXIT_SCE	ps5recomp	`1` POSIX pthread_exit takes the full console thread-exit path; set by the PPSA07631 profile, off for other titles	pkg/runtime/modules/libScePosix/ps4_posix.c
@@ -3455,9 +3536,12 @@ NPS5_QOS_LOG	kyty		src/common/threadQos.h
 NPS5_QOS_LOG	nativeps5		tests/test_game.py
 NPS5_RECOMP_DIR	nativeps5		nps5.conf.example
 NPS5_REGRESS_SKIP	nativeps5		scripts/nps5lib/regress.py
+NPS5_RENDER	nativeps5		tests/test_renderer.py
 NPS5_RENDER	ps5recomp	auto (default) | 720 | 540: render scale; 720 = v1.2.1 (v1.2.2)	pkg/runtime/core/nps5_rscale.c
+NPS5_RENDERER	nativeps5	metal | vulkan | auto: which renderer the Kyty back end draws with, for every title (nps5.conf or the environment; RENDERER= in titles/<id>.env for one; docs/renderers.md)	nps5.conf.example
 NPS5_RENDER_DT_MAX_US	ps5recomp	timestep (default off): caps the frame dt the title's render-stage update reads (us); gameplay dt unchanged. Experiment plumbing: NOT a fix for the wind / grass flicker (still open)	pkg/runtime/modules/libSceAnyPS5/nps5_timestep.c
 NPS5_RENDER_FILE	ps5recomp	a file holding auto|720|540 overrides the render-scale mode while it exists (checked twice a second; v1.2.2)	pkg/runtime/core/nps5_rscale.c
+NPS5_RENDER_LEVELS	nativeps5		tests/test_renderer.py
 NPS5_RENDER_LEVELS	ps5recomp	per-level render scale: <level>=auto|720|540,...,*=<mode> (v1.2.2)	pkg/runtime/core/nps5_rscale.c
 NPS5_RENDER_LOG	ps5recomp	0 = render-scale switches only, 1 (default) = + a status line every 30 s, 2 = + every 5 s (v1.2.2)	pkg/runtime/core/nps5_rscale.c
 NPS5_RENDER_SWITCH	ps5recomp	any (default) = the render scale may switch mid-level; scene = a decision waits for the next level or load (v1.2.2)	pkg/runtime/core/nps5_rscale.c

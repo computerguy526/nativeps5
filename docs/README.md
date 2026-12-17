@@ -13,6 +13,7 @@
 | Work on one title | [../games/](../games/README.md) |
 | Play ASTRO BOT EU 01.019, or see how it was brought up | [astrobot-eu-01019.md](astrobot-eu-01019.md) |
 | Play with keyboard and mouse | [keyboard.md](keyboard.md) |
+| Choose between the Vulkan and the Metal renderer | [renderers.md](renderers.md) |
 | Promote a validated setting into a profile |  [promotion.md](promotion.md) |
 | Look up an environment switch | [env_switches.tsv](env_switches.tsv) |
 

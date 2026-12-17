@@ -1,3 +1,5 @@
 format	nps5-promotions	1
 # title	word=value	verdict	evidence (doc name + run tags, no paths)	decided	status	owner	note
 # no validated settings registered yet (bring-up title)
+PPSA30552	KYTY_CFG_BREAK_MERGE=1	KEEP	consolidation 12-15 s2 row 9 (cfg_routes_test; reach check 0 stages changed on ASTRO/Sparta; Cronos A/B pictures USER 12-14); optin: the title runs gpu anyps5, the row reaches only a --gpu kyty start (rc-review 12-15)	2026-12-15	optin	v2rc4	gpu=kyty
+PPSA30552	KYTY_CFG_SKIP_ROUTE=1	KEEP	consolidation 12-15 s2 row 9 (cfg_routes_test; reach check 0 stages changed on ASTRO/Sparta); optin: the title runs gpu anyps5, the row reaches only a --gpu kyty start (rc-review 12-15)	2026-12-15	optin	v2rc4	gpu=kyty

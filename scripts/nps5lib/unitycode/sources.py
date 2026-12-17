@@ -8,12 +8,19 @@ class DirSource:
         self.root = root
 
     def files(self):
-        out = []
-        for dp, _dn, fn in os.walk(self.root):
+        # A game folder made of links to the dump (the setup steps of games/PPSA28997/README.md: real directories of file links) is read through
+        # the links: a link to a file counts as that file, a link to a directory is walked once (a loop or a repeat is skipped).
+        out, seen = [], set()
+        for dp, dn, fn in os.walk(self.root, followlinks=True):
+            real = os.path.realpath(dp)
+            if real in seen:
+                dn[:] = []
+                continue
+            seen.add(real)
             for f in fn:
                 p = os.path.join(dp, f)
                 try:
-                    if os.path.isfile(p) and not os.path.islink(p):
+                    if os.path.isfile(p):
                         out.append((os.path.relpath(p, self.root), os.path.getsize(p)))
                 except OSError:
                     pass

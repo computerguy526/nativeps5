@@ -35,7 +35,6 @@ cache	kind=kyplst	dir=player	code=ue5	app_ver=01.005.002	limit_mb=896
 ue5	decoder=0x924e80	fp=1f82e44a65371db3	abi=oodlelz14
 
 # ---- Environment words (deltas over the preset; why: README.md, "What the profile needs") ----
-env	NPS5_WINDOW_TITLE_NAME=Saros	-	window title label
 env	NPS5_GPU=kyty	gpu=kyty	back end selector word
 env	NPS5_SELF_MEM_LIMIT_MB=18432	gpu=kyty	USER-raised 12-03 from 17408 (a 6 min playtest ended at 17479 MiB): the limit is a guard; only the USER raises it
 env	KYTY_EOP_TIMESTAMPS=cbtime	gpu=kyty	record-time clocks instead of the preset's counter-heap timestamps (refused by the env_forbidden row below)
@@ -56,6 +55,8 @@ env	KYTY_READBACK_EAGER_PAGES=1024	gpu=kyty	eager readback of the GPU-written pa
 env	KYTY_READ_FAULT_PUBLISHED_BURST=8	gpu=kyty	read-fault burst bound
 env	KYTY_PS_UINT32_TARGETS=1	gpu=kyty	pixel stages writing 32-bit integer targets
 env	KYTY_DCC_KNOWN_FILL_ALIASED=1	gpu=kyty	DCC known-fill of aliased targets
+# v1.5.3 candidate, OFF (delete the leading "#off " to switch it on; waits for its A-B-A; the bins it adds need their pipelines in the list first)
+#off env	KYTY_BUNDLE_COMPACT_NOWAIT=1	gpu=kyty	the shader-bundle compaction no longer waits for the GPU once a frame (4.6 ms of waiting per frame; the wait may move)
 env	KYTY_FAULT_HOST_READBACK=1	gpu=kyty	a write fault on GPU bytes whose writers completed copies them on the host
 env	KYTY_CP_READ_IMAGE_SYNC=1	gpu=kyty	image reads synchronised with the command processor
 env	KYTY_STORE_COMPLETION_FENCE=1	gpu=kyty	stores completed before the dependent dispatch
@@ -111,3 +112,50 @@ fact.content_version	01.005.002 (sce_sys/param.json contentVersion), SDK 11.00
 fact.footprint_gb	15-16 in gameplay (about 7 resident, 3 compressed, 5 GPU)
 fact.output	3840x2160 display buffer; TSR from a scene rendered at about 720p (r.ScreenPercentage 33.34 in the tested configuration)
 fact.pack	about 153 GB as dumped (UE IoStore .ucas up to 64 GB); 79 GB after scripts/gamepack.py pack
+
+# ---- the Metal renderer (docs/renderers.md): who may choose it, what a start uses, and every word it is played with
+# (64-bit image atomics: Apple M3 and later)
+metal_renderer	open	gen>=3	a preview: only a few minutes of it were looked at
+renderer	metal	-	v2.0 ships the Metal renderer only (USER 2026-12-14): Metal is this title's default
+env	NPS5_KYTY_PSM=1	gpu=kyty,renderer=metal	names the renderer for scripts and logs
+env	NPS5_PSM_PLAY=1	gpu=kyty,renderer=metal	the library's preset for play; every word of it is a row here, so that all it adds is that nothing turns the GPU guard off
+env	NPS5_PSM_GUARD_ON=1	gpu=kyty,renderer=metal	the GPU guard: a GPU that stops answering ends the game, not the Mac's screen
+env	NPS5_PSM_NATIVE_MESH_INDIRECT=0	gpu=kyty,renderer=metal	mesh draws whose counts the GPU writes are looked at first (the other way stalled the GPU in some levels)
+env	NPS5_PSM_LIST=1	gpu=kyty,renderer=metal	the title's pipeline list is built before the game's first draw
+env	NPS5_PSM_LABELS=auto	gpu=kyty,renderer=metal	the game hears that work is done when it is, without a command buffer for each
+env	NPS5_PSM_LINK=1	gpu=kyty,renderer=metal	vertex outputs that no pixel program reads are left out
+env	NPS5_PSM_BINDLESS=profile	gpu=kyty,renderer=metal	images bound through tables, where this profile has KYTY_BINDLESS=1
+env	NPS5_PSM_LODSTATS=1	gpu=kyty,renderer=metal	texture streaming gets its answers (KYTY_LOD_STATS_MODE=gpu): full texture detail
+env	NPS5_PSM_FRAME_DONE=1	gpu=kyty,renderer=metal	the game does not write over a frame that the GPU still reads
+env	NPS5_PSM_TOUCHED=1	gpu=kyty,renderer=metal	tables that shaders write are not read one submission old
+env	KYTY_MACOS_MENUBAR=1	gpu=kyty,renderer=metal	the Graphics menu, which turns MetalFX off and on while playing
+env	NPS5_PSM_FAST=1	gpu=kyty,renderer=metal	the twelve speed words below in one; each is said as well
+env	NPS5_PSM_THREADS=2	gpu=kyty,renderer=metal	draws are recorded on a thread of their own
+env	NPS5_PSM_SRT_BATCH=1	gpu=kyty,renderer=metal	a program's tables are read in runs
+env	NPS5_PSM_VS_RESET=1	gpu=kyty,renderer=metal	vertex inputs are cleared only as far as they were filled
+env	NPS5_PSM_CODE_HASH=1	gpu=kyty,renderer=metal	program code is hashed again only after a write
+env	NPS5_PSM_QUICK_RESOLVE=1	gpu=kyty,renderer=metal	an address is looked for first where the last one was
+env	NPS5_PSM_QUICK_BIND=1	gpu=kyty,renderer=metal	the texture a descriptor was last
+env	NPS5_PSM_BIND_MEMO=1	gpu=kyty,renderer=metal	what a stage bound last
+env	NPS5_PSM_VERTEX_WAIT=3	gpu=kyty,renderer=metal	a vertex stage waits only for what it reads
+env	NPS5_PSM_SHADER_OPT=12591	gpu=kyty,renderer=metal	cheaper vertex programs; another value builds every shader again
+env	NPS5_PSM_DEPTH_FEEDBACK=1	gpu=kyty,renderer=metal	a pass goes on when its depth is sampled
+env	NPS5_PSM_HTILE_EXPAND=1	gpu=kyty,renderer=metal	the player and other characters are not painted over by the scenery behind them
+env	NPS5_PSM_FLUSH_HOLD=3	gpu=kyty,renderer=metal	fewer command buffers
+env	NPS5_PSM_MESH_RESTART=1	gpu=kyty,renderer=metal	strips with restart markers
+env	NPS5_PSM_BLOCK_VIEWS=1	gpu=kyty,renderer=metal	texture pages that a kernel writes as plain words: the ground and the walls
+env	KYTY_BACK_ADDRESS_BASES=1	gpu=kyty,renderer=metal	memory that compute programs read through pointers is there before they run
+env	KYTY_BACK_ADDRESS_BASES_GFX=1	gpu=kyty,renderer=metal	the same for draws, KiB behind each pointer
+env	NPS5_QOS_GPU=rt	gpu=kyty,renderer=metal	the GPU-feeding threads run at real-time priority, as ASTRO and Playroom: A/B/A on box 3 (M5 Pro) 22.05 / 20.98 / 22.63 ms wall, CP 12.7 / 11.0 / 13.9 ms (speedfill 12-13); off: --env NPS5_QOS_GPU=off
+env	KEEL_CP_WAIT_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP_CARRY_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; SAROS box 3 A/B: wall 19.41 -> 19.46 ms (equal), CPU 372 -> 271 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_saros)
+env	KEEL_CP_DRAW_STAGE=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; SAROS box 3 A/B: wall 19.41 -> 19.46 ms (equal), CPU 372 -> 271 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_saros)
+env	KEEL_CP_FLUSH_ASK=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; SAROS box 3 A/B: wall 19.41 -> 19.46 ms (equal), CPU 372 -> 271 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_saros)
+env	KEEL_CP_SLICE_DRAIN=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; SAROS box 3 A/B: wall 19.41 -> 19.46 ms (equal), CPU 372 -> 271 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_saros)
+env	KEEL_CP_WAIT_NOW=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; SAROS box 3 A/B: wall 19.41 -> 19.46 ms (equal), CPU 372 -> 271 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_saros)
+env	KEEL_CP_WAKE_PARITY=1	gpu=kyty,runtime=keel	Keel command processor default on the Keel runtime (USER goal 12-15, keelnext target 4; SAROS box 3 A/B: wall 19.41 -> 19.46 ms (equal), CPU 372 -> 271 %; conformance 360/0/2 on KEEL_CP=1 + these words; keelcp_saros)
+env	KEEL_PAD=1	gpu=kyty,runtime=keel	Keel event-driven pad publish (USER 12-15: ASTRO DualSense playtests 'working great'; box 3 v20pad vn_sa_on/off: 200/200 edges both arms, relay event-driven on, AO2 46.8/s underruns 0 clicks 0 NaN 0, live 0, no crash; rc5pad+anyps5-rc-pad; needs the KEEL_PAD AnyPS5 libnps5_gpu, anyps5-rc-pad)
+env	KYTY_CFG_BREAK_MERGE=1	gpu=kyty	shader CFG structuring: a break-merge shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; cfgfix-reach: 0 of 180 Sparta and 0 of 427/1728 ASTRO stages changed)
+env	KYTY_CFG_SKIP_ROUTE=1	gpu=kyty	shader CFG structuring: a skip-route shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; same reach result as KYTY_CFG_BREAK_MERGE)
+env	KYTY_CFG_CLONE_EXITS=1	gpu=kyty	shader CFG structuring: cloned exit blocks (Cronos PS 20cb4bfa, SAROS PS 0a2e7bc5); never on ASTRO until its two changed PS pairs (speedrun_booster, worldmap) are run

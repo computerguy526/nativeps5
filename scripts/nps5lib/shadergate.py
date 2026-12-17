@@ -56,6 +56,9 @@ JOURNAL_RUN = re.compile(r"Pipeline journal: \d+ recorded this run; replay built
 REPLAY_PROG = re.compile(r"Pipeline replay: (\d+)/(\d+) \(\d+%\): (\d+) built, (\d+) known, (\d+) not published, (\d+) failed")
 COMPUTE = re.compile(r"Compute prewarm: (\d+) requested, (\d+) built and published \([^)]*\), (\d+) dropped[^,]*, (\d+) failed")
 PREDICTED = re.compile(r"Pipeline replay: predicted rows \(list level [^)]*\): (\d+) queued, (\d+) built, (\d+) with modules not published, (\d+) failed, (\d+) beyond")
+PSM_CONFIG = re.compile(r"\[nps5-config\] NPS5_KYTY_PSM=1\b")
+PSM_LIVE = re.compile(r"\[psm\] live builds \d+s: (\d+)(?: \(([^)\n]*)\))?, (\d+) since the start\b")
+PSM_KINDS = {"shaders": "game_shaders_compiled", "pipelines": "game_pipelines_compiled", "kernels": "game_compute_built"}
 ARCHIVE = re.compile(r"\[kk-archive\] stats \(([a-z]+)\): libraries (\d+) \(\d+ slow, \d+ ms\), pipelines archive-hit \d+ \(\d+ ms\) compiled (\d+) \(\d+ slow, \d+ ms\), pending (\d+)")
 LIB_SLOW = re.compile(r"\[kk-archive\] stats \([a-z]+\): libraries \d+ \((\d+) slow, (\d+) ms\)")
 PROGRESS = re.compile(r"KYTY_EVENT: prepare-progress .*?shaders=(\d+)/(\d+) pipelines=(\d+)/(\d+) compute=(\d+)/(\d+)")
@@ -70,6 +73,7 @@ GPU_CLASS = re.compile(r"GPU class (\S+?)[,;)\s]")
 MSL_COMPUTE = re.compile(r"\[kk-mslinject\] override (\S+) ")
 MSL_GFX = re.compile(r"\[kk-mslinject\] gfx override (\S+) ")
 LAUNCH = re.compile(r"^Launch phase:|KYTY_EVENT: first-flip", re.M)
+PSM_LAUNCH = re.compile(r"\[psm\] perf: fps=[\d.]+|\[framerate\] frame \d+ measured\b")
 WARM_FAILED = re.compile(r"prepare: warning: warm start (\d+) ended rc=(-?\d+)")
 
 
@@ -294,13 +298,36 @@ def judge_prepare(text, allow=None, custom=None, gpu=None, route=None):
     return not bad, ["PASS" if not bad else "FAIL"] + ["  " + i for i in info] + ["  WARN: " + w for w in cw] + ["  FAIL: " + b for b in bad]
 
 
-def judge_game(text, allow=None, custom=None, gpu=None, route=None, release=False):
-    """-> (ok, lines). Pure. Any compile before the launch line or during the run fails unless the allowlist covers it."""
-    allow = allow or {}
-    bad, info = [], []
-    cap = lambda k: allow.get(k, (0, ""))[0]
-    if not LAUNCH.search(text):
-        bad.append("no launch line ('Launch phase:' / first-flip): the run never started the game")
+def psm_compiles(text, cap):
+    """Check each live-build window and the final cumulative count, which has no breakdown."""
+    counters = PSM_LIVE.findall(text)
+    if not counters:
+        return [], ["no psm live-build counter line"]
+    if len(counters) != text.count("[psm] live builds"):
+        return [], ["malformed psm live-build counter line"]
+    bad = []
+    counts = dict.fromkeys(PSM_KINDS, 0)
+    windows = 0
+    for window, detail, since in counters:
+        windows += int(window)
+        for kind, n in re.findall(r"(shaders|pipelines|kernels) (\d+)", detail):
+            counts[kind] += int(n)
+    allowed = sum(cap(key) for key in PSM_KINDS.values())
+    info = ["psm live builds: %d across %d windows, %s since the start" % (windows, len(counters), since)]
+    if windows > allowed:
+        bad.append("psm live builds: %d in reported windows (allowed %d)" % (windows, allowed))
+    elif windows:
+        for kind, n in counts.items():
+            limit = cap(PSM_KINDS[kind])
+            if n > limit:
+                bad.append("psm live builds: %d %s in reported windows (allowed %d)" % (n, kind, limit))
+    if int(since) > allowed:
+        bad.append("psm live builds: %s since the start (allowed %d)" % (since, allowed))
+    return info, bad
+
+
+def kk_compiles(text, cap):
+    info, bad = [], []
     sh = sum(int(m[2]) for m in SHADER_DONE.findall(text))
     shf = sum(int(m[6]) for m in SHADER_DONE.findall(text))
     if sh > cap("game_shaders_compiled") or shf:
@@ -337,6 +364,20 @@ def judge_game(text, allow=None, custom=None, gpu=None, route=None, release=Fals
     if failed_c:
         bad.append("compute prewarm: %d failed" % failed_c)
     info.append("live compiles: shaders %d, libraries %d, pipelines %d (compute included), metallib misses %d; compute prewarm requests %d (archive loads, not compiles)" % (sh, libs, comp, miss, live_c))
+    return info, bad
+
+
+def judge_game(text, allow=None, custom=None, gpu=None, route=None, release=False):
+    """-> (ok, lines). Pure. Any compile before the launch line or during the run fails unless the allowlist covers it."""
+    allow = allow or {}
+    bad = []
+    cap = lambda k: allow.get(k, (0, ""))[0]
+    psm = bool(PSM_CONFIG.search(text) or "[psm] live builds" in text)
+    if not LAUNCH.search(text) and not (psm and PSM_LAUNCH.search(text)):
+        bad.append("no launch line ('Launch phase:' / first-flip): the run never started the game")
+    check = psm_compiles if psm else kk_compiles
+    info, findings = check(text, cap)
+    bad.extend(findings)
     total = sum(v[0] for v in allow.values())
     info.append("ALLOWLIST: %d entries, %d allowed compiles in total%s" % (len(allow), total, "".join("\n    %s max %d: %s" % (k, v[0], v[1]) for k, v in sorted(allow.items()))))
     ci, cb, cw = custom_game(text, custom or [], gpu, route, release)

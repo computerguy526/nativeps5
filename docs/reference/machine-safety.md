@@ -49,6 +49,8 @@ Consequences:
 | Residency guard: Metal allocated size above 0.9 of the recommended working set before a commit | `KK_WIRED_GUARD`, `KK_WIRED_LIMIT_MB` | on | 73 |
 | Compute loop cap | `KK_LOOP_CAP` | 262,144 | - |
 | Memory self limit (in the runtime and both back ends) | `NPS5_SELF_MEM_LIMIT_MB` | 37/48 of RAM | 86 |
+| Metal renderer: no GPU work came back for too long ([renderers.md](../renderers.md)) | `nps5 run` refuses to turn it off | on | 88 |
+| Metal renderer: Metal reported failed GPU work | - | on | 89 |
 
 **A guard is code and has bugs.** The first watchdog computed `now - start` with unsigned numbers and took `now`
 before scanning: a commit registered during the scan looked 2^64 ns old and the process exited with code 70 while
@@ -88,7 +90,7 @@ parse its input fails silent. After touching a guard, prove it fires.
 - `[RED] gpu timestamp profiling OFF`, `too many heaps already allocated`: stop the run, report; do not retry.
 - `[RED] loop cap hit`: a real finding. Report the kernel hash and loop site; do not raise the cap to make it go
   away.
-- Exit codes 70-74 and 86: see the table. Say which guard, attach the flight summary from the log.
+- Exit codes 70-74, 86, 88 and 89: see the table. Say which guard, attach the flight summary from the log.
 - The machine becomes sluggish during a run: stop your own run by PID and say so. Do not start a second process to
   investigate.
 - After a reboot: run one canonical reference scene and compare with the known frame time before trusting any

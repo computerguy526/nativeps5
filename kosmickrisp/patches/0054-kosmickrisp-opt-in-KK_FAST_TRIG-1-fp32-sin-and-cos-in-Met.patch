@@ -1,0 +1,407 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: computerguy526 <355510486+computerguy526@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 01:53:23 +0000
+Subject: [PATCH] kosmickrisp: opt-in KK_FAST_TRIG=1, fp32 sin and cos in
+ Metal's fast form
+
+A shader that keeps NaN and Inf gets precise::sin and precise::cos, 57
+instructions against 13. The fast form gives the same bits for every angle
+below 2^21 (all 2^32 floats tried, Apple M4 Pro and M6) but the last bit of
+sin(+-2^-12). Beyond 2^21 it is not usable, and for an infinite or NaN angle
+it gives 0 instead of NaN; none of the captured inputs has such an angle.
+Two vertex programs with 60 sin / cos each take 17 % and 13 % less GPU time
+(M6, captured draws), all outputs identical.
+
+New KK_MSL_OPT_FAST_TRIG, off by default. The bit is part of msl_opt, hence
+of pipelineCacheUUID: a driver cache with the other text is not reused. The
+keys of replacement texts are computed from the text without the option
+(msl_without_fast_trig), so the word moves none of them. rsqrt and the rest
+stay precise: the compiler combines rsqrt with what is around it.
+
+Test: kk_fast_trig_test (GPU-free).
+
+Generated-by: LLM
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/kosmickrisp/compiler/meson.build          |   8 +
+ src/kosmickrisp/compiler/nir_to_msl.c         |  53 +++++-
+ src/kosmickrisp/compiler/nir_to_msl.h         |  12 ++
+ .../compiler/tests/fast_trig_test.c           | 152 ++++++++++++++++++
+ src/kosmickrisp/vulkan/kk_physical_device.c   |   6 +
+ src/kosmickrisp/vulkan/kk_shader.c            |  35 ++--
+ 6 files changed, 248 insertions(+), 18 deletions(-)
+ create mode 100644 src/kosmickrisp/compiler/tests/fast_trig_test.c
+
+diff --git a/src/kosmickrisp/compiler/meson.build b/src/kosmickrisp/compiler/meson.build
+index 3d027dd0..80d8a917 100644
+--- a/src/kosmickrisp/compiler/meson.build
++++ b/src/kosmickrisp/compiler/meson.build
+@@ -64,7 +64,15 @@ kk_nan_const_test = executable(
+   dependencies : [idep_nir, idep_mesautil, idep_vulkan_util, idep_msl_to_nir],
+   build_by_default : false,
+ )
++kk_fast_trig_test = executable(
++  'kk_fast_trig_test',
++  files('tests/fast_trig_test.c'),
++  include_directories : [inc_include, inc_src],
++  dependencies : [idep_nir, idep_mesautil, idep_vulkan_util, idep_msl_to_nir],
++  build_by_default : false,
++)
+ if with_tests
++  test('kk_fast_trig_test', kk_fast_trig_test, suite : ['kosmickrisp'])
+   test('kk_nan_const_test', kk_nan_const_test, suite : ['kosmickrisp'])
+   test('kk_loopcap_nir_test', kk_loopcap_nir_test, suite : ['kosmickrisp'])
+   test('kk_unwritten_loads_test', kk_unwritten_loads_test, suite : ['kosmickrisp'])
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.c b/src/kosmickrisp/compiler/nir_to_msl.c
+index 0f5b6622..660396ba 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.c
++++ b/src/kosmickrisp/compiler/nir_to_msl.c
+@@ -272,6 +272,55 @@ alu_funclike_precise(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr,
+    alu_funclike(ctx, instr, name);
+ }
+ 
++/* nps5 kkgap: fp32 sin and cos, see KK_MSL_OPT_FAST_TRIG. Nothing else may
++ * print "fast::sin(" or "fast::cos(": msl_without_fast_trig undoes these. */
++static void
++alu_trig(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr, const char *name)
++{
++   if ((ctx->msl_opt & KK_MSL_OPT_FAST_TRIG) && instr->def.bit_size == 32 &&
++       (nir_alu_instr_is_inf_preserve(instr) ||
++        nir_alu_instr_is_nan_preserve(instr))) {
++      P(ctx, "fast::");
++      alu_funclike(ctx, instr, name);
++   } else {
++      alu_funclike_precise(ctx, instr, name);
++   }
++}
++
++char *
++msl_without_fast_trig(const char *msl)
++{
++   static const char *const from[] = {"fast::sin(", "fast::cos("};
++   const size_t prefix = strlen("fast");
++   const char *const to = "precise";
++   size_t sites = 0;
++   for (const char *p = strstr(msl, "fast::"); p; p = strstr(p + 1, "fast::"))
++      sites++;
++   if (!sites)
++      return NULL;
++   char *out = malloc(strlen(msl) + sites * (strlen(to) - prefix) + 1);
++   if (!out)
++      return NULL;
++   char *o = out;
++   bool changed = false;
++   for (const char *p = msl; *p;) {
++      if (!strncmp(p, from[0], strlen(from[0])) ||
++          !strncmp(p, from[1], strlen(from[1]))) {
++         memcpy(o, to, strlen(to));
++         o += strlen(to);
++         p += prefix;
++         changed = true;
++      } else {
++         *o++ = *p++;
++      }
++   }
++   *o = 0;
++   if (changed)
++      return out;
++   free(out);
++   return NULL;
++}
++
+ #define ALU_BINOP(op)                                                          \
+    do {                                                                        \
+       alu_src_to_msl(ctx, instr, 0);                                           \
+@@ -524,7 +573,7 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
+       alu_funclike_precise(ctx, instr, "ceil");
+       break;
+    case nir_op_fcos:
+-      alu_funclike_precise(ctx, instr, "cos");
++      alu_trig(ctx, instr, "cos");
+       break;
+    case nir_op_fdot2:
+    case nir_op_fdot3:
+@@ -638,7 +687,7 @@ alu_to_msl(struct nir_to_msl_ctx *ctx, nir_alu_instr *instr)
+       alu_funclike_precise(ctx, instr, "sqrt");
+       break;
+    case nir_op_fsin:
+-      alu_funclike_precise(ctx, instr, "sin");
++      alu_trig(ctx, instr, "sin");
+       break;
+    case nir_op_ldexp:
+       alu_funclike_precise(ctx, instr, "ldexp");
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.h b/src/kosmickrisp/compiler/nir_to_msl.h
+index 70873f87..32f5e468 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.h
++++ b/src/kosmickrisp/compiler/nir_to_msl.h
+@@ -83,6 +83,13 @@ struct vk_color_attachment_location_state;
+  * but opt-in (KK_NAN_BITS=1): it changes the text of every shader that holds
+  * such a constant, so each title turns it on when it has been checked. */
+ #define KK_MSL_OPT_NAN_BITS (1u << 13)
++/* nps5 kkgap: fp32 sin and cos print as Metal's fast:: form where they print
++ * as precise:: today (13 against 57 instructions). Same bits for |x| < 2^21
++ * but the last bit of sin(+-2^-12). Not valid beyond that (a guest's own
++ * instruction is defined for +-256 turns), and an infinite or NaN angle gives
++ * 0 instead of NaN. sin and cos only: rsqrt and the rest stay precise. Opt-in
++ * (KK_FAST_TRIG=1). */
++#define KK_MSL_OPT_FAST_TRIG (1u << 14)
+ /* The bits that keep the shader's results and are the default. */
+ /* nps5 loopcap: KK_LOOP_CAP = loop-condition checks per compute kernel
+  * invocation (unset = 2^18, 0 = off). See msl_loop_cap.h. */
+@@ -118,6 +125,11 @@ struct nir_to_msl_options {
+ /* Assumes nir_shader_gather_info has been called beforehand. */
+ char *nir_to_msl(nir_shader *shader, struct nir_to_msl_options *options);
+ 
++/* nps5 kkgap: the text the same shader has without KK_MSL_OPT_FAST_TRIG
++ * (malloc'd), or NULL when that is `msl` itself. Replacement texts are keyed
++ * by it, so the option moves no key. */
++char *msl_without_fast_trig(const char *msl);
++
+ /* Call this after all API-specific lowerings. It will bring the NIR out of SSA
+  * at the end */
+ bool msl_optimize_nir(struct nir_shader *nir);
+diff --git a/src/kosmickrisp/compiler/tests/fast_trig_test.c b/src/kosmickrisp/compiler/tests/fast_trig_test.c
+new file mode 100644
+index 00000000..f848d131
+--- /dev/null
++++ b/src/kosmickrisp/compiler/tests/fast_trig_test.c
+@@ -0,0 +1,152 @@
++/*
++ * nps5 kkgap: GPU-free unit test of KK_MSL_OPT_FAST_TRIG (fp32 sin and cos as
++ * Metal's fast:: form) and of msl_without_fast_trig, which gives back the text
++ * the replacement keys are computed from.
++ *
++ * SPDX-License-Identifier: MIT
++ */
++#include "nir.h"
++#include "nir_builder.h"
++#include "kosmickrisp/compiler/nir_to_msl.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static int checks, failed;
++#define CHECK(c, ...)                                                        \
++   do {                                                                      \
++      checks++;                                                              \
++      if (!(c)) {                                                            \
++         failed++;                                                           \
++         printf("FAIL line %d: %s: ", __LINE__, #c);                         \
++         printf(__VA_ARGS__);                                                \
++         printf("\n");                                                       \
++      }                                                                      \
++   } while (0)
++
++static int
++count(const char *text, const char *what)
++{
++   int n = 0;
++   for (const char *p = strstr(text, what); p; p = strstr(p + 1, what))
++      n++;
++   return n;
++}
++
++/* out = sin(x) sin(y) cos(x) rsqrt(x) sqrt(x) exp2(x) log2(x) of loaded fp32
++ * (or fp16) values, with the given float controls. */
++static char *
++translate(unsigned bits, uint32_t fp_math_ctrl, uint32_t msl_opt)
++{
++   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE,
++                                                  &kk_nir_options, "fast_trig");
++   b.shader->info.workgroup_size[0] = 1;
++   b.shader->info.workgroup_size[1] = 1;
++   b.shader->info.workgroup_size[2] = 1;
++
++   nir_def *in = nir_load_buffer_ptr_kk(&b, 1, 64, .binding = 0);
++   nir_def *out = nir_load_buffer_ptr_kk(&b, 1, 64, .binding = 1);
++   const unsigned align = bits / 8;
++   nir_def *x = nir_load_global(&b, 1, bits, in, .align_mul = align);
++   nir_def *y = nir_load_global(&b, 3, bits, nir_iadd_imm(&b, in, 16),
++                                .align_mul = align);
++   b.fp_math_ctrl = fp_math_ctrl;
++   nir_def *value[] = {nir_fsin(&b, x),  nir_channel(&b, nir_fsin(&b, y), 2),
++                       nir_fcos(&b, x),  nir_frsq(&b, x),
++                       nir_fsqrt(&b, x), nir_fexp2(&b, x),
++                       nir_flog2(&b, x)};
++   b.fp_math_ctrl = nir_fp_fast_math;
++   for (unsigned i = 0; i < ARRAY_SIZE(value); i++)
++      nir_store_global(&b, value[i], nir_iadd_imm(&b, out, i * 16),
++                       .align_mul = align, .write_mask = 1);
++
++   nir_validate_shader(b.shader, "fast_trig");
++   nir_shader_gather_info(b.shader, nir_shader_get_entrypoint(b.shader));
++   msl_optimize_nir(b.shader);
++   struct nir_to_msl_options opt = {
++      .mem_ctx = NULL,
++      .disabled_workarounds = BITFIELD64_BIT(19),
++      .msl_opt = msl_opt,
++   };
++   char *msl = nir_to_msl(b.shader, &opt);
++   if (getenv("FAST_TRIG_SHOW"))
++      printf("---- %u-bit fp %x opt %x ----\n%s\n", bits, fp_math_ctrl, msl_opt,
++             msl);
++   ralloc_free(b.shader);
++   return msl;
++}
++
++static void
++undo(const char *text, const char *want)
++{
++   char *plain = msl_without_fast_trig(text);
++   if (want)
++      CHECK(plain && !strcmp(plain, want), "'%s': '%s', want '%s'", text,
++            plain ? plain : "(null)", want);
++   else
++      CHECK(!plain, "'%s': '%s', want none", text, plain);
++   free(plain);
++}
++
++int
++main(void)
++{
++   glsl_type_singleton_init_or_ref();
++   const uint32_t off = KK_MSL_OPT_DEFAULT;
++   const uint32_t on = KK_MSL_OPT_DEFAULT | KK_MSL_OPT_FAST_TRIG;
++   const uint32_t strict[] = {nir_fp_preserve_nan, nir_fp_preserve_inf,
++                              nir_fp_preserve_nan | nir_fp_preserve_inf};
++
++   CHECK(!(KK_MSL_OPT_DEFAULT & KK_MSL_OPT_FAST_TRIG), "off by default");
++   CHECK(!(KK_MSL_OPT_FAST_TRIG & (KK_MSL_OPT_NAN_BITS | KK_MSL_OPT_SWITCH_TREE |
++                                   KK_MSL_OPT_VOLATILE_COHERENT)),
++         "a bit of its own");
++
++   for (unsigned i = 0; i < ARRAY_SIZE(strict); i++) {
++      char *a = translate(32, strict[i], off);
++      char *b = translate(32, strict[i], on);
++      CHECK(count(a, "precise::sin(") == 2, "fp %x off", strict[i]);
++      CHECK(count(a, "precise::cos(") == 1, "fp %x off", strict[i]);
++      CHECK(count(a, "fast::") == 0, "fp %x off", strict[i]);
++      CHECK(count(b, "fast::sin(") == 2, "fp %x on", strict[i]);
++      CHECK(count(b, "fast::cos(") == 1, "fp %x on", strict[i]);
++      CHECK(count(b, "fast::") == 3, "fp %x on: sin and cos only", strict[i]);
++      CHECK(count(b, "precise::sin(") + count(b, "precise::cos(") == 0,
++            "fp %x on", strict[i]);
++      static const char *const kept[] = {"precise::rsqrt(", "precise::sqrt(",
++                                         "precise::exp2(", "precise::log2("};
++      for (unsigned k = 0; k < ARRAY_SIZE(kept); k++)
++         CHECK(count(a, kept[k]) == 1 && count(b, kept[k]) == 1, "fp %x %s",
++               strict[i], kept[k]);
++      /* The key text with the word = the text without it. */
++      undo(a, NULL);
++      undo(b, a);
++      ralloc_free(a);
++      ralloc_free(b);
++   }
++
++   /* No text change where precise:: is not printed: fast math, fp16. */
++   char *a = translate(32, nir_fp_fast_math, off);
++   char *b = translate(32, nir_fp_fast_math, on);
++   CHECK(!strcmp(a, b), "fast math");
++   ralloc_free(a);
++   ralloc_free(b);
++   a = translate(16, nir_fp_preserve_nan, off);
++   b = translate(16, nir_fp_preserve_nan, on);
++   CHECK(!strcmp(a, b), "fp16");
++   ralloc_free(a);
++   ralloc_free(b);
++
++   undo("", NULL);
++   undo("x = sin(y);", NULL);
++   undo("x = fast::exp2(y);", NULL);
++   undo("fast::sin", NULL);
++   undo("fast::sin(", "precise::sin(");
++   undo("fast::cos(fast::sin(a)) + fast::sqrt(fast::cos(b))",
++        "precise::cos(precise::sin(a)) + fast::sqrt(precise::cos(b))");
++
++   glsl_type_singleton_decref();
++   printf("fast_trig_test: %d checks, %d failed\n", checks, failed);
++   return failed ? 1 : 0;
++}
+diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
+index 6c072dca..a25cc501 100644
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -1290,6 +1290,12 @@ kk_parse_environment_options(struct kk_physical_device *pdev)
+    else
+       settings->msl_opt &= ~KK_MSL_OPT_NAN_BITS;
+ 
++   /* nps5 kkgap: KK_FAST_TRIG=0/1 forces KK_MSL_OPT_FAST_TRIG off/on. */
++   if (debug_get_bool_option("KK_FAST_TRIG", (settings->msl_opt & KK_MSL_OPT_FAST_TRIG) != 0))
++      settings->msl_opt |= KK_MSL_OPT_FAST_TRIG;
++   else
++      settings->msl_opt &= ~KK_MSL_OPT_FAST_TRIG;
++
+    /* nps5 memtrk: opt-in, see KK_MSL_OPT_VOLATILE_COHERENT. */
+    if (debug_get_bool_option("NPS5_KK_KEEP_COHERENT", false))
+       settings->msl_opt |= KK_MSL_OPT_VOLATILE_COHERENT;
+diff --git a/src/kosmickrisp/vulkan/kk_shader.c b/src/kosmickrisp/vulkan/kk_shader.c
+index d1a35a65..b6e06ed2 100644
+--- a/src/kosmickrisp/vulkan/kk_shader.c
++++ b/src/kosmickrisp/vulkan/kk_shader.c
+@@ -1637,6 +1637,23 @@ kk_mslinject_phase_on(void)
+    return (phase & 1) == 0;
+ }
+ 
++/* BLAKE3-64 of an MSL text as 16 hex digits (the nps5 override key); returns
++ * the length hashed. The text as it is without KK_FAST_TRIG, so that word
++ * moves no key. */
++static size_t
++kk_text_hex(const char *code, char hex[17])
++{
++   char *plain = msl_without_fast_trig(code);
++   const char *text = plain ? plain : code;
++   const size_t len = strlen(text);
++   blake3_hash hash;
++   _mesa_blake3_compute(text, len, hash);
++   for (unsigned i = 0; i < 8; i++)
++      snprintf(hex + 2 * i, 3, "%02x", hash[i]);
++   free(plain);
++   return len;
++}
++
+ /* `hex` = key of `code` (BLAKE3-64 of KK's MSL text); false when overrides
+  * are off or only logged. */
+ static bool
+@@ -1646,11 +1663,7 @@ kk_mslinject_key(const char *code, char hex[17], const char *kind,
+    pthread_once(&kk_inj_once, kk_inj_init);
+    if (!kk_inj_dir && !kk_inj_log)
+       return false;
+-   const size_t len = strlen(code);
+-   blake3_hash hash;
+-   _mesa_blake3_compute(code, len, hash);
+-   for (unsigned i = 0; i < 8; i++)
+-      snprintf(hex + 2 * i, 3, "%02x", hash[i]);
++   const size_t len = kk_text_hex(code, hex);
+    if (kk_inj_log)
+       fprintf(stderr, "[kk-mslinject] seen %s len=%zu %s%s%s\n", hex, len, kind,
+               canon && canon[0] ? " canon=" : "", canon && canon[0] ? canon : "");
+@@ -2429,16 +2442,6 @@ kk_forward_gs_primitive_id(nir_shader *gs, nir_shader *fs)
+    gs->info.outputs_written |= BITFIELD64_BIT(slot);
+ }
+ 
+-/* BLAKE3-64 of an MSL text as 16 hex digits (the nps5 override key). */
+-static void
+-kk_canon_hex(const char *code, char hex[17])
+-{
+-   blake3_hash hash;
+-   _mesa_blake3_compute(code, strlen(code), hash);
+-   for (unsigned i = 0; i < 8; i++)
+-      snprintf(hex + 2 * i, 3, "%02x", hash[i]);
+-}
+-
+ enum kk_canon_mode {
+    KK_CANON_NONE,        /* no canonical keys */
+    KK_CANON_SELF,        /* *rec = keys of this pass's own texts, attached */
+@@ -2576,7 +2579,7 @@ kk_compile_shaders_impl(struct vk_device *device, uint32_t shader_count,
+       for (uint32_t i = 0; i < total_shaders; i++) {
+          const mesa_shader_stage st = shaders[i]->info.stage;
+          if (st < MESA_SHADER_MESH_STAGES && shaders[i]->msl_data[st].code)
+-            kk_canon_hex(shaders[i]->msl_data[st].code, rec->hex[st]);
++            kk_text_hex(shaders[i]->msl_data[st].code, rec->hex[st]);
+       }
+    }
+    if (mode != KK_CANON_NONE) {
+-- 
+2.56.0
+

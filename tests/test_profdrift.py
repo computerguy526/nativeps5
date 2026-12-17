@@ -18,6 +18,13 @@ def row(word, verdict="KEEP", status="pending", title="PPSA00001", ev="doc-x tag
     return (title, word, verdict, ev, date, status, owner)
 
 
+class RowRuntime(unittest.TestCase):
+    def test_a_note_that_names_the_keel_runtime(self):
+        self.assertEqual(P.row_runtime({"note": "Keel runtime only (runtime=keel row); x"}), "keel")
+        self.assertEqual(P.row_runtime({"note": "runtime=keel"}), "keel")
+        self.assertIsNone(P.row_runtime({"note": "renderer=metal; the Kyty runtime"})); self.assertIsNone(P.row_runtime({}))
+
+
 class Register(unittest.TestCase):
     def test_parse_ok(self):
         rows, bad = P.parse_register(reg(row("A_B=1"), row("NPS5_UECVAR_SET[r.X.Y]=0", status="landed abc1234")))
@@ -66,6 +73,14 @@ class Check(unittest.TestCase):
         self.assertEqual((e, w, len(i)), ([], [], 2))
         e, _, _ = P.check_rows(rows, lambda r: envs[None])      # checked on a 24 GB Mac's composition it would be a regression
         self.assertEqual(len(e), 1)
+
+    def test_row_of_the_metal_renderer_is_checked_on_its_composition(self):
+        rows, bad = P.parse_register(HEAD + "\t".join(row("M=1", status="landed abc1234")) + "\trenderer=metal (a preset word)\n" +
+                                     "\t".join(row("A=1", status="landed abc1234")) + "\n" + "\t".join(row("B=1")) + "\tthe renderer=metallic one\n")
+        self.assertEqual(bad, []); self.assertEqual([P.row_renderer(r) for r in rows], ["metal", None, None])
+        envs = {"metal": {"M": "1"}, None: {"A": "1", "B": "1"}}
+        self.assertEqual(P.check_rows(rows, lambda r: envs[P.row_renderer(r)])[:2], ([], []))
+        self.assertEqual(len(P.check_rows(rows, lambda r: envs[None])[0]), 1)      # a Metal word is not expected of a Vulkan run
 
     def test_landed_missing_fails_and_wrong_value(self):
         rows = self.rows(row("A=1", status="landed abc1234"))

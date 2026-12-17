@@ -9,11 +9,12 @@ _nps5_conf_line() {
   local _k="$1" _v="$2"
   [[ "$_k" =~ ^NPS5_[A-Z0-9_]+$ ]] || { echo "nps5-env: ignoring '$_k' in $_nps5_conf" >&2; return 0; }
   [ -n "$(eval "printf %s \"\${$_k:-}\"")" ] && return 0          # the environment wins
-  _v="${_v%%[[:space:]]#*}"; _v="${_v%"${_v##*[![:space:]]}"}"
+  _v="${_v%$'\r'}"; _v="${_v%%[[:space:]]#*}"; _v="${_v%"${_v##*[![:space:]]}"}"   # a CRLF file (TextEdit) counts like LF
+  case "$_v" in \"*\") _v="${_v#\"}"; _v="${_v%\"}";; \'*\') _v="${_v#\'}"; _v="${_v%\'}";; esac   # NPS5_X="/a path" and NPS5_X='/a path' mean /a path
   eval "export $_k=\"$_v\""
 }
 if [ -f "$_nps5_conf" ]; then      # NPS5_ROOT first, wherever its line is: the other values may be written as $NPS5_ROOT/...
-  while IFS='=' read -r _k _v; do [ "$_k" = NPS5_ROOT ] && _nps5_conf_line "$_k" "$_v"; done < "$_nps5_conf"
+  while IFS='=' read -r _k _v || [ -n "$_k" ]; do [ "$_k" = NPS5_ROOT ] && _nps5_conf_line "$_k" "$_v"; done < "$_nps5_conf"
 fi
 if [ -z "${NPS5_ROOT:-}" ]; then
   # the workspace root is the folder that holds this checkout (BUILDING.md, step 1), unless the components
@@ -22,7 +23,7 @@ if [ -z "${NPS5_ROOT:-}" ]; then
 fi
 export NPS5_ROOT
 if [ -f "$_nps5_conf" ]; then
-  while IFS='=' read -r _k _v; do
+  while IFS='=' read -r _k _v || [ -n "$_k" ]; do      # the last line counts without a final newline too
     case "$_k" in ''|\#*|NPS5_ROOT) continue;; esac
     _nps5_conf_line "$_k" "$_v"
   done < "$_nps5_conf"

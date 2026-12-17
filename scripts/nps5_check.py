@@ -78,7 +78,7 @@ ENCODED_LINE, ENCODED_LINE_MIN, ENCODED_MAX = re.compile(r"[A-Za-z0-9+/=_-]+"), 
 PROFILE_RE = re.compile(r"^games/((?:PPSA|CUSA|PCAS|PLAS)\d{5})/([^/]+)$")
 PROFILE_FILES = {"README.md", "game.tsv", "patches.py", "bench.tsv", "validated.tsv",
                  "pipelines.kyplst", "pipelines.kyplst.verified", "pipelines.contrib.tsv", "scenes.tsv", "smoke.tsv",
-                 "pipelines.predicted.kyplst", "pipelines.predicted.kyplst.verified",
+                 "pipelines.predicted.kyplst", "pipelines.predicted.kyplst.verified", "pipelines.metal.kyplst", "pipelines.metal.kyplst.verified",
                  "metal-shaders.tsv", "metal-shaders.tsv.verified", "metal-gfx-pairs.tsv", "metal-gfx-pairs.tsv.verified", "fast-math-deny.txt",
                  "metal-guests.tsv", "metal-digests.tsv", "override-guard.baseline", "promotions.tsv",
                  "keyguard-account.tsv", "keyguard.record", "metal-expected.tsv", "pipelines.kyplst.ship", "harvestall-account.tsv",
@@ -286,8 +286,10 @@ def check_deny_list(data):
 
 
 # games/<title id>/foliage.tsv (Kyty KYTY_FOLIAGE_FILE, v1.4.9; profile key foliage_table): foliage lever rows only, keys and dword offsets:
-# still <scene|*> <vs> <ps|-> <offsets>[ <value>] / fast <scene|*> <vs> <ps|-> <ops> (games/game.py foliage_table_problems has the full grammar).
+# still <scene|*> <vs> <ps|-> <offsets>[ <value>] / fast <scene|*> <vs> <ps|-> <ops> / steps <scene|*> <vs> <ps|-> <offset>[ <offset>]
+# (games/game.py foliage_table_problems has the full grammar).
 FOLIAGE_ROW_RE = re.compile(rb"^(?:still\t(?:\*|[A-Za-z0-9_]+)\t[0-9a-f]{16}\t(?:-|[0-9a-f]{16})\t\d+(?:,\d+){0,3}(?:\t[0-9a-fx]{1,10})?"
+                            rb"|steps\t(?:\*|[A-Za-z0-9_]+)\t[0-9a-f]{16}\t(?:-|[0-9a-f]{16})\t\d+(?:\t\d+)?"
                             rb"|fast\t(?:\*|[A-Za-z0-9_]+)\t[0-9a-f]{16}\t(?:-|[0-9a-f]{16})\t(?:nostore|\d+[xyzw]=\d+[xyzw])(?:,(?:nostore|\d+[xyzw]=\d+[xyzw]))*)$")
 
 
@@ -389,6 +391,10 @@ KYPLST_MAGIC = b"KYPLST1\0"
 KYPLST_SECTIONS = {1, 2, 3, 4, 5, 6, 7}   # info, levels, shaders, permutations, pipelines, files (the `<runtime>` entry of a UE5 list), generated pipelines (rect-list stages named by recipe) (pipelineList.h in the kyty fork)
 KYPLST_MAX_BYTES, KYPLST_MAX_RAW = 4 << 20, 64 << 20   # the committed list is 70 kB; a section may not unpack to more than 64 MiB
 KYPLST_OK_LINE = "verify: no shader code in the list"
+# games/<id>/pipelines.metal.kyplst: the list of the Metal renderer, the same with what only its sessions asked for in one section more (a run of
+# records: graphics/psm/psm_cache.cpp in the kyty fork). Each is read to its last byte: hashes, small state words and level names, nothing else.
+KYPLST_METAL, KYPLST_METAL_SECTION = "pipelines.metal.kyplst", 1000
+METAL_RECORD, METAL_STAGES, METAL_WORDS_MAX, METAL_WORD_MAX = 0x524D5350, (1, 2, 4, 5), 128, 0xFFFF
 # Things that must not occur inside a decompressed list section: shader binaries and shader text in any form.
 KYPLST_FORBIDDEN = [
     (b"\x03\x02\x23\x07", "SPIR-V"), (b"MTLB", "Metal library"), (b"BC\xc0\xde", "LLVM bitcode"),
@@ -456,17 +462,46 @@ def zstd_decompress(data, limit):
     return out if over or rc == 0 else None
 
 
+def metal_entries_problem(raw):
+    """Why the Metal renderer's section of a list is refused ('' = it is nothing but its records). A record: magic "PSMR", type, size, 0,
+    checksum, then  1 shader: two hashes, stage, variant bits, missing inputs | 2 pipeline: two hashes, a count, that many state words |
+    3 level: a name | 4 uses: a hash, a count."""
+    at, n = 0, 0
+    while at < len(raw):
+        if len(raw) - at < 24: return "%d bytes after its last record" % (len(raw) - at)
+        magic, kind, size, zero, _sum = struct.unpack_from("<IIIIQ", raw, at)
+        if magic != METAL_RECORD or zero or size > len(raw) - at - 24: return "no record at byte %d" % at
+        p = raw[at + 24:at + 24 + size]
+        at, n = at + 24 + size, n + 1
+        if kind == 1:
+            if size != 28: return "a shader record of %d bytes" % size
+            stage, variant, missing = struct.unpack_from("<III", p, 16)
+            if stage not in METAL_STAGES or variant > 15 or missing > METAL_WORD_MAX: return "a shader record with odd words"
+        elif kind == 2:
+            words = (size - 20) // 4
+            if size < 20 or size % 4 or words > METAL_WORDS_MAX or struct.unpack_from("<I", p, 16)[0] != words: return "a pipeline record of %d bytes" % size
+            if any(w > METAL_WORD_MAX for w in struct.unpack_from("<%dI" % words, p, 20)): return "a pipeline record with odd words"
+        elif kind == 3:
+            if not re.fullmatch(rb"[A-Za-z0-9_]{0,64}", p): return "a level name with odd characters"
+        elif kind == 4:
+            if size != 16: return "a use count of %d bytes" % size
+        else:
+            return "a record of unknown kind %d" % kind
+    return "" if n else "no records"
+
+
 def check_kyplst(path, data, sidecar):
     """A pipeline list is accepted only as games/<title id>/pipelines.kyplst, well-formed, free of shader binaries
     and shader text in every decompressed section, and with a .verified record of the no-game-code proof
     (scripts/verify-pipeline-list.sh, which needs the game) for exactly these bytes. Returns a list of problems."""
     m = PROFILE_RE.match(path)
     # pipelines.predicted.kyplst: the predicted rows (kyty_pipeline_list predict; merged at prepare with `cache ... predict=1`), same rules
-    if not m or m.group(2) not in ("pipelines.kyplst", "pipelines.predicted.kyplst"):
+    if not m or m.group(2) not in ("pipelines.kyplst", "pipelines.predicted.kyplst", KYPLST_METAL):
         m = CONTRIB_RE.match(path)
         if not m or m.group(2):
-            return ["a pipeline list is only accepted as games/<title id>/pipelines.kyplst, games/<title id>/pipelines.predicted.kyplst "
-                    "or games/<title id>/contrib/<date>-<hash>.kyplst"]
+            return ["a pipeline list is only accepted as games/<title id>/pipelines.kyplst, games/<title id>/pipelines.predicted.kyplst, "
+                    "games/<title id>/" + KYPLST_METAL + " or games/<title id>/contrib/<date>-<hash>.kyplst"]
+    metal = path.endswith("/" + KYPLST_METAL)
     if len(data) > KYPLST_MAX_BYTES:
         return [f"{len(data)} bytes (a pipeline list is keys and hashes: limit {KYPLST_MAX_BYTES})"]
     if len(data) < 16 or data[:8] != KYPLST_MAGIC:
@@ -480,7 +515,7 @@ def check_kyplst(path, data, sidecar):
             return ["truncated section header"]
         sid, _flags, stored, raw_size, _hash = struct.unpack_from("<IIQQQ", data, off)
         off += 32
-        if sid not in KYPLST_SECTIONS or sid in seen or off + stored > len(data) or raw_size > KYPLST_MAX_RAW:
+        if not (sid in KYPLST_SECTIONS or metal and sid == KYPLST_METAL_SECTION) or sid in seen or off + stored > len(data) or raw_size > KYPLST_MAX_RAW:
             return [f"section {sid}: unknown, repeated or out of bounds"]
         seen.add(sid)
         comp = data[off:off + stored]
@@ -495,6 +530,9 @@ def check_kyplst(path, data, sidecar):
         for needle, what in KYPLST_FORBIDDEN:
             if needle in raw:
                 bad.append(f"section {sid} contains {what}")
+        if sid == KYPLST_METAL_SECTION:
+            why = metal_entries_problem(raw)
+            if why: bad.append(f"section {sid} (the Metal renderer's entries): {why}")
         if sid == 1:
             n = struct.unpack_from("<I", raw, 0)[0] if len(raw) >= 4 else 0
             if raw[4:4 + n].decode(errors="replace") != m.group(1):
@@ -906,7 +944,8 @@ def selftest():
     planted["games/PPSA00007/harvestall-account.tsv"] = b"fs\t0123456789abcdef\tabsent\tfloat4 main0(float4 v) { return v; }\n"   # code in an account
     planted["games/PPSA00004/fast-math-deny.txt"] = b"0123456789abcdef\nfloat4 main0(float4 v) { return v; }\n"   # code in a deny list
     clean["games/PPSA00000/foliage.tsv"] = (b"# foliage lever rows\nstill\t*\t0123456789abcdef\t-\t196,200\n"
-                                           b"fast\tlvl_a\t0123456789abcdef\tfedcba9876543210\tnostore,1w=0x\n")   # v1.4.9 foliage table: keys + offsets
+                                           b"fast\tlvl_a\t0123456789abcdef\tfedcba9876543210\tnostore,1w=0x\n"
+                                           b"steps\t*\t0123456789abcdef\t-\t92\nsteps\t*\t0123456789abcde0\t-\t92\t80\n")   # v1.4.9 foliage table: keys + offsets
     planted["games/PPSA00008/foliage.tsv"] = b"still\t*\t0123456789abcdef\t-\t196\nfloat4 main0(float4 v) { return v; }\n"   # code in a foliage table
     with tempfile.TemporaryDirectory() as d:
         git("init", "-q", cwd=d)

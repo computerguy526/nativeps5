@@ -8,7 +8,6 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..")
 sys.path.insert(0, os.path.join(ROOT, "scripts", "nps5lib"))
 import shadergate as G  # noqa: E402
-import padcheck as P  # noqa: E402
 
 
 def prep(shader="Shader precompile: done, 100/100: 90 compiled, 0 reloaded, 10 present, 0 skipped, 0 failed, 3.0 s",
@@ -108,6 +107,60 @@ class GameRun(unittest.TestCase):
 
     def test_zero_compiles_passes(self):
         self.assertTrue(self.ok(game()))
+
+    PSM = "[nps5-config] NPS5_KYTY_PSM=1\n"
+    ZERO = "[psm] live builds 10s: 0 (shaders 0 pipelines 0 kernels 0), 0 since the start, the list is still being built\n"
+
+    def test_psm_zero_live_builds_passes(self):
+        self.assertTrue(self.ok(game(arch=self.PSM + self.ZERO * 2)))
+        self.assertTrue(self.ok(game(arch=self.ZERO)))
+
+    def test_psm_earlier_nonzero_window_fails(self):
+        t = game(arch=self.PSM + "[psm] live builds 10s: 1 (pipelines 1), 1 since the start\n" + self.ZERO)
+        ok, lines = G.judge_game(t)
+        self.assertFalse(ok)
+        self.assertIn("FAIL: psm live builds: 1 in reported windows", "\n".join(lines))
+
+    def test_psm_nonzero_since_start_fails(self):
+        t = game(arch=self.PSM + self.ZERO + self.ZERO.replace("0 since", "4 since"))
+        ok, lines = G.judge_game(t)
+        self.assertFalse(ok)
+        self.assertIn("FAIL: psm live builds: 4 since the start", "\n".join(lines))
+
+    def test_psm_allowlist_covers_only_the_matching_kind(self):
+        t = game(arch=self.PSM + "[psm] live builds 10s: 1 (pipelines 1), 1 since the start")
+        allow = {"game_pipelines_compiled": (1, "test")}
+        self.assertTrue(self.ok(t, allow))
+        self.assertFalse(self.ok(t.replace("pipelines", "shaders"), allow))
+        self.assertFalse(self.ok(t.replace("1 since", "4 since"), allow))
+
+    def test_psm_without_counters_fails(self):
+        ok, lines = G.judge_game(game(arch=self.PSM))
+        self.assertFalse(ok)
+        self.assertIn("FAIL: no psm live-build counter line", "\n".join(lines))
+
+    def test_psm_launch_marker_passes_without_kk_launch_line(self):
+        perf = "[psm] perf: fps=59.2 draws=21.2 dispatches=35.4 passes=23.2 commits=10.9 waits=0.68\n"
+        fps = "[framerate] frame 260 measured 60.6 fps (ema 59.8)\n"
+        self.assertTrue(self.ok(game(launch="", arch=self.PSM + perf + self.ZERO)))
+        self.assertTrue(self.ok(game(launch="", arch=self.PSM + fps + self.ZERO)))
+        self.assertTrue(self.ok(game(launch="", arch=perf + self.ZERO)))
+
+    def test_psm_without_frame_lines_fails_launch_check(self):
+        ok, lines = G.judge_game(game(launch="", arch=self.PSM + self.ZERO))
+        self.assertFalse(ok)
+        self.assertIn("FAIL: no launch line", "\n".join(lines))
+
+    def test_kk_does_not_accept_psm_launch_marker(self):
+        perf = "[psm] perf: fps=59.2 draws=21.2 dispatches=35.4 passes=23.2 commits=10.9 waits=0.68\n"
+        ok, lines = G.judge_game(game(launch="", extra=perf))
+        self.assertFalse(ok)
+        self.assertIn("FAIL: no launch line", "\n".join(lines))
+
+    def test_kk_still_requires_archive_stats(self):
+        ok, lines = G.judge_game(game(arch="[nps5-config] NPS5_KYTY_PSM=0"))
+        self.assertFalse(ok)
+        self.assertIn("FAIL: no '[kk-archive] stats' line: cannot prove 0 live compiles", "\n".join(lines))
 
     def test_each_kind_of_live_compile_fails(self):
         a = game().split("\n")[2]
@@ -445,26 +498,31 @@ class Allowlists(unittest.TestCase):
 
 
 class Pad(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import padcheck
+        cls.pad = padcheck
+
     def test_kyty_route_passes_on_its_own_lines(self):
         t = "[pad] kyty-host: scripted pad on port 0 (81 events)\nNPS5_PAD_LOG=1\nkyty-host script: press cross\n"
-        self.assertEqual(P.judge(t)[:2], (True, "kyty"))
+        self.assertEqual(self.pad.judge(t)[:2], (True, "kyty"))
 
     def test_kyty_route_without_astro_lines_is_not_a_failure(self):
-        self.assertTrue(P.judge("[pad] kyty-host: scripted pad on port 0 (81 events)")[0])
+        self.assertTrue(self.pad.judge("[pad] kyty-host: scripted pad on port 0 (81 events)")[0])
 
     def test_kyty_pad_log_without_consumed_lines_fails(self):
-        self.assertFalse(P.judge("[pad] kyty-host: scripted pad on port 0 (81 events)\nNPS5_PAD_LOG=1\n")[0])
-        self.assertFalse(P.judge("[pad] kyty-host: scripted pad on port 0 (0 events)")[0])
+        self.assertFalse(self.pad.judge("[pad] kyty-host: scripted pad on port 0 (81 events)\nNPS5_PAD_LOG=1\n")[0])
+        self.assertFalse(self.pad.judge("[pad] kyty-host: scripted pad on port 0 (0 events)")[0])
 
     def test_astro_route(self):
         att = "ASTROHYBRID_PAD_VIRTUAL: virtual ps5 pad attached\n"
         good = att + "[pad] motion status: live=yes sdl_queued=3 unrouted=0\n"
-        self.assertEqual(P.judge(good)[:2], (True, "astro"))
-        self.assertFalse(P.judge(att + "[pad] motion status: live=yes sdl_queued=3 unrouted=2\n")[0])
-        self.assertFalse(P.judge(att + "[pad] motion status: live=no sdl_queued=3 unrouted=0\n")[0])
+        self.assertEqual(self.pad.judge(good)[:2], (True, "astro"))
+        self.assertFalse(self.pad.judge(att + "[pad] motion status: live=yes sdl_queued=3 unrouted=2\n")[0])
+        self.assertFalse(self.pad.judge(att + "[pad] motion status: live=no sdl_queued=3 unrouted=0\n")[0])
 
     def test_no_evidence_fails(self):
-        self.assertEqual(P.judge("nothing")[:2], (False, "unknown"))
+        self.assertEqual(self.pad.judge("nothing")[:2], (False, "unknown"))
 
 
 if __name__ == "__main__":

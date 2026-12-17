@@ -1,0 +1,280 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: computerguy526 <355510486+computerguy526@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 23:19:32 +0000
+Subject: [PATCH] kosmickrisp: opt-in KK_NAN_BITS=1, NaN constants keep their
+ bits in the MSL
+
+A NaN constant in a float slot prints as the literal NAN, which is always
+0x7fc00000. NIR is untyped, so such a constant is often an integer whose bits
+only happen to be a NaN: the 0xffffffff "no node" marker of a BVH walk,
+selected next to a value that is also used as a float. The later integer
+comparison with 0xffffffff then never matched, missed rays went on walking
+garbage nodes, and a light probe pass got no light.
+
+With KK_NAN_BITS=1 every NaN that is not the canonical quiet NaN prints as
+as_type<float>(0x........u) / as_type<half>(ushort(0x....u)). New
+KK_MSL_OPT_NAN_BITS, off by default: it changes the text of every shader that
+holds such a constant, so a title turns it on once it has been checked. The
+bit is part of msl_opt, hence of pipelineCacheUUID: a driver cache with the
+old text is not reused.
+
+Test: kk_nan_const_test (GPU-free).
+
+Generated-by: LLM
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/kosmickrisp/compiler/meson.build          |   8 ++
+ src/kosmickrisp/compiler/msl_type_inference.c |  26 +++-
+ src/kosmickrisp/compiler/nir_to_msl.h         |   6 +
+ .../compiler/tests/nan_const_test.c           | 136 ++++++++++++++++++
+ src/kosmickrisp/vulkan/kk_physical_device.c   |   6 +
+ 5 files changed, 181 insertions(+), 1 deletion(-)
+ create mode 100644 src/kosmickrisp/compiler/tests/nan_const_test.c
+
+diff --git a/src/kosmickrisp/compiler/meson.build b/src/kosmickrisp/compiler/meson.build
+index 266aa420..3d027dd0 100644
+--- a/src/kosmickrisp/compiler/meson.build
++++ b/src/kosmickrisp/compiler/meson.build
+@@ -57,7 +57,15 @@ kk_unwritten_loads_test = executable(
+   dependencies : [idep_nir, idep_mesautil, idep_vulkan_util, idep_msl_to_nir],
+   build_by_default : false,
+ )
++kk_nan_const_test = executable(
++  'kk_nan_const_test',
++  files('tests/nan_const_test.c'),
++  include_directories : [inc_include, inc_src],
++  dependencies : [idep_nir, idep_mesautil, idep_vulkan_util, idep_msl_to_nir],
++  build_by_default : false,
++)
+ if with_tests
++  test('kk_nan_const_test', kk_nan_const_test, suite : ['kosmickrisp'])
+   test('kk_loopcap_nir_test', kk_loopcap_nir_test, suite : ['kosmickrisp'])
+   test('kk_unwritten_loads_test', kk_unwritten_loads_test, suite : ['kosmickrisp'])
+ endif
+diff --git a/src/kosmickrisp/compiler/msl_type_inference.c b/src/kosmickrisp/compiler/msl_type_inference.c
+index f5a0bbc2..486eb14e 100644
+--- a/src/kosmickrisp/compiler/msl_type_inference.c
++++ b/src/kosmickrisp/compiler/msl_type_inference.c
+@@ -6,6 +6,7 @@
+ 
+ #include "vulkan/vulkan_core.h"
+ #include "msl_private.h"
++#include "nir_to_msl.h"
+ 
+ typedef enum ti_type {
+    /* We haven't been able to assign a type yet */
+@@ -811,6 +812,29 @@ msl_bitcast_for_src(struct hash_table *types, nir_src *src)
+    }
+ }
+ 
++/* nps5: a NaN constant, without the closing parenthesis. The literal NAN is
++ * always the canonical quiet NaN. NIR is untyped, so a constant in a float
++ * slot is often an integer whose bits only happen to be a NaN (0xffffffff as
++ * the "no node" marker of a BVH walk, selected next to a value that is also
++ * used as a float): its bits must survive, a later integer comparison reads
++ * them back. See KK_MSL_OPT_NAN_BITS. */
++static void
++emit_nan(struct nir_to_msl_ctx *ctx, nir_src *src, unsigned comp)
++{
++   uint64_t bits = nir_src_comp_as_uint(*src, comp);
++   if (ctx->msl_opt & KK_MSL_OPT_NAN_BITS) {
++      if (src->ssa->bit_size == 32 && bits != 0x7fc00000u) {
++         P(ctx, "as_type<float>(0x%08xu", (uint32_t)bits);
++         return;
++      }
++      if (src->ssa->bit_size == 16 && bits != 0x7e00u) {
++         P(ctx, "as_type<half>(ushort(0x%04xu)", (uint32_t)bits);
++         return;
++      }
++   }
++   P(ctx, "(NAN");
++}
++
+ static void
+ emit_src_component(struct nir_to_msl_ctx *ctx, nir_src *src, unsigned comp)
+ {
+@@ -823,7 +847,7 @@ emit_src_component(struct nir_to_msl_ctx *ctx, nir_src *src, unsigned comp)
+       } else if (v == -INFINITY) {
+          P(ctx, "(-INFINITY");
+       } else if (isnan(v)) {
+-         P(ctx, "(NAN");
++         emit_nan(ctx, src, comp);
+       } else {
+          /* Building the types explicitly is required since the MSL compiler is
+           * too dumb to understand that "max(as_type<int>(t53), -2147483648)" is
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.h b/src/kosmickrisp/compiler/nir_to_msl.h
+index 9b725c4e..70873f87 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.h
++++ b/src/kosmickrisp/compiler/nir_to_msl.h
+@@ -77,6 +77,12 @@ struct vk_color_attachment_location_state;
+  * are left alone. SAROS CS e1b5f15e (real inputs, M4 Pro): tree 154 ms, switch
+  * 77 ms per dispatch. */
+ #define KK_MSL_OPT_SWITCH_TREE (1u << 12)
++/* nps5 kklight: a NaN constant that is not the canonical quiet NaN prints as
++ * its bits (as_type<float>(0x........u)) instead of the literal NAN, which
++ * would turn an integer marker such as 0xffffffff into 0x7fc00000. A bug fix,
++ * but opt-in (KK_NAN_BITS=1): it changes the text of every shader that holds
++ * such a constant, so each title turns it on when it has been checked. */
++#define KK_MSL_OPT_NAN_BITS (1u << 13)
+ /* The bits that keep the shader's results and are the default. */
+ /* nps5 loopcap: KK_LOOP_CAP = loop-condition checks per compute kernel
+  * invocation (unset = 2^18, 0 = off). See msl_loop_cap.h. */
+diff --git a/src/kosmickrisp/compiler/tests/nan_const_test.c b/src/kosmickrisp/compiler/tests/nan_const_test.c
+new file mode 100644
+index 00000000..f8e8f1e2
+--- /dev/null
++++ b/src/kosmickrisp/compiler/tests/nan_const_test.c
+@@ -0,0 +1,136 @@
++/*
++ * nps5 kklight: GPU-free unit test of NaN constants in the generated MSL
++ * (KK_MSL_OPT_NAN_BITS). An integer marker such as 0xffffffff selected next to
++ * a value that is also used as a float is printed in a float slot; the literal
++ * NAN would change its bits to 0x7fc00000 and the integer comparison that
++ * looks for the marker would never match.
++ *
++ * SPDX-License-Identifier: MIT
++ */
++#include "nir.h"
++#include "nir_builder.h"
++#include "kosmickrisp/compiler/nir_to_msl.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static int checks, failed;
++#define CHECK(c, ...)                                                        \
++   do {                                                                      \
++      checks++;                                                              \
++      if (!(c)) {                                                            \
++         failed++;                                                           \
++         printf("FAIL line %d: %s: ", __LINE__, #c);                         \
++         printf(__VA_ARGS__);                                                \
++         printf("\n");                                                       \
++      }                                                                      \
++   } while (0)
++
++static bool
++balanced(const char *text)
++{
++   int paren = 0;
++   for (const char *p = text; *p; p++) {
++      paren += (*p == '(') - (*p == ')');
++      if (paren < 0)
++         return false;
++   }
++   return paren == 0;
++}
++
++/* sel = flag ? loaded : marker; out[0] = sel + other (a float use, so sel is
++ * float in MSL); out[1] = sel == marker (an integer use). */
++static char *
++translate(uint32_t marker, unsigned bits, unsigned comps, uint32_t msl_opt)
++{
++   nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE,
++                                                  &kk_nir_options, "nan_const");
++   b.shader->info.workgroup_size[0] = 1;
++   b.shader->info.workgroup_size[1] = 1;
++   b.shader->info.workgroup_size[2] = 1;
++
++   nir_def *in = nir_load_buffer_ptr_kk(&b, 1, 64, .binding = 0);
++   nir_def *out = nir_load_buffer_ptr_kk(&b, 1, 64, .binding = 1);
++   const unsigned align = bits / 8;
++   nir_def *flag = nir_load_global(&b, 1, 32, in, .align_mul = 4);
++   nir_def *loaded = nir_load_global(&b, comps, bits, nir_iadd_imm(&b, in, 16),
++                                     .align_mul = align);
++   nir_def *other = nir_load_global(&b, comps, bits, nir_iadd_imm(&b, in, 32),
++                                    .align_mul = align);
++   nir_def *imm = nir_imm_intN_t(&b, marker, bits);
++   nir_def *vec = comps == 1 ? imm : nir_replicate(&b, imm, comps);
++   nir_def *sel = nir_bcsel(&b, nir_ine_imm(&b, flag, 0), loaded, vec);
++   nir_store_global(&b, nir_fadd(&b, sel, other), out, .align_mul = align,
++                    .write_mask = BITFIELD_MASK(comps));
++   nir_def *eq = nir_b2i32(&b, nir_ieq(&b, nir_channel(&b, sel, 0), imm));
++   nir_store_global(&b, eq, nir_iadd_imm(&b, out, 16), .align_mul = 4,
++                    .write_mask = 1);
++
++   nir_validate_shader(b.shader, "nan_const");
++   nir_shader_gather_info(b.shader, nir_shader_get_entrypoint(b.shader));
++   msl_optimize_nir(b.shader);
++   struct nir_to_msl_options opt = {
++      .mem_ctx = NULL,
++      .disabled_workarounds = BITFIELD64_BIT(19),
++      .msl_opt = msl_opt,
++   };
++   char *msl = nir_to_msl(b.shader, &opt);
++   if (getenv("NAN_CONST_SHOW"))
++      printf("---- %08x %u-bit x%u opt %x ----\n%s\n", marker, bits, comps,
++             msl_opt, msl);
++   ralloc_free(b.shader);
++   return msl;
++}
++
++static void
++expect(uint32_t marker, unsigned bits, unsigned comps, uint32_t msl_opt,
++       const char *want, const char *unwanted)
++{
++   char *msl = translate(marker, bits, comps, msl_opt);
++   CHECK(strstr(msl, want), "%08x %u-bit x%u opt %x: no '%s'", marker, bits,
++         comps, msl_opt, want);
++   if (unwanted)
++      CHECK(!strstr(msl, unwanted), "%08x %u-bit x%u opt %x: has '%s'", marker,
++            bits, comps, msl_opt, unwanted);
++   CHECK(balanced(msl), "%08x %u-bit x%u opt %x: parentheses", marker, bits,
++         comps, msl_opt);
++   ralloc_free(msl);
++}
++
++int
++main(void)
++{
++   glsl_type_singleton_init_or_ref();
++   const uint32_t on = KK_MSL_OPT_DEFAULT | KK_MSL_OPT_NAN_BITS;
++   const uint32_t off = KK_MSL_OPT_DEFAULT;
++
++   /* Opt-in: a title that does not ask for it keeps its text, hence its keys
++    * and its Metal libraries. */
++   CHECK(!(KK_MSL_OPT_DEFAULT & KK_MSL_OPT_NAN_BITS), "off by default");
++
++   /* On: every NaN that is not 0x7fc00000 keeps its bits. */
++   expect(0xffffffffu, 32, 1, on, "as_type<float>(0xffffffffu)", "NAN");
++   expect(0x7fffffffu, 32, 1, on, "as_type<float>(0x7fffffffu)", "NAN");
++   expect(0xffc00000u, 32, 1, on, "as_type<float>(0xffc00000u)", "NAN");
++   expect(0x7f800001u, 32, 1, on, "as_type<float>(0x7f800001u)", "NAN");
++   expect(0xfffffffeu, 32, 1, on, "as_type<float>(0xfffffffeu)", "NAN");
++   expect(0xffffffffu, 32, 3, on, "as_type<float>(0xffffffffu)", "NAN");
++   expect(0xffffu, 16, 1, on, "as_type<half>(ushort(0xffffu))", "NAN");
++   expect(0xfc01u, 16, 1, on, "as_type<half>(ushort(0xfc01u))", "NAN");
++
++   /* The literal is right for the canonical NaN; infinities are unchanged. */
++   expect(0x7fc00000u, 32, 1, on, "(NAN)", "as_type<float>(0x7fc00000u)");
++   expect(0x7e00u, 16, 1, on, "(NAN)", "as_type<half>(ushort(");
++   expect(0x7f800000u, 32, 1, on, "(INFINITY)", "NAN");
++   expect(0xff800000u, 32, 1, on, "(-INFINITY)", "NAN");
++   expect(0x3f800000u, 32, 1, on, "float(1.0", "NAN");
++
++   /* The default: the old text. */
++   expect(0xffffffffu, 32, 1, off, "(NAN)", "as_type<float>(0xffffffffu)");
++   expect(0xffffu, 16, 1, off, "(NAN)", "as_type<half>(ushort(");
++
++   glsl_type_singleton_decref();
++   printf("nan_const_test: %d checks, %d failed\n", checks, failed);
++   return failed ? 1 : 0;
++}
+diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
+index 22bf22c1..6c072dca 100644
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -1284,6 +1284,12 @@ kk_parse_environment_options(struct kk_physical_device *pdev)
+    else
+       settings->msl_opt &= ~KK_MSL_OPT_NATIVE_REDUCE;
+ 
++   /* nps5 kklight: KK_NAN_BITS=0/1 forces KK_MSL_OPT_NAN_BITS off/on. */
++   if (debug_get_bool_option("KK_NAN_BITS", (settings->msl_opt & KK_MSL_OPT_NAN_BITS) != 0))
++      settings->msl_opt |= KK_MSL_OPT_NAN_BITS;
++   else
++      settings->msl_opt &= ~KK_MSL_OPT_NAN_BITS;
++
+    /* nps5 memtrk: opt-in, see KK_MSL_OPT_VOLATILE_COHERENT. */
+    if (debug_get_bool_option("NPS5_KK_KEEP_COHERENT", false))
+       settings->msl_opt |= KK_MSL_OPT_VOLATILE_COHERENT;

@@ -2,9 +2,11 @@
 # Build the pieces, CPU only, at nice 5 with NPS5_BUILD_JOBS (default 4) jobs.
 #   scripts/build.sh recomp        Go translator + packager (ps4-recomp, nps5) and its unit tests
 #   scripts/build.sh kosmickrisp   Mesa KosmicKrisp with kosmickrisp/patches, into $NPS5_KK_WORK
-#   scripts/build.sh kyty          Kyty GPU dylib (kyty_gpu.dylib)
+#   scripts/build.sh kyty          Kyty GPU dylib (kyty_gpu.dylib), then the Metal renderer's (kyty_gpu_psm.dylib) where that builds
+#   scripts/build.sh metal         only the Metal renderer's library; an error when it does not build (NPS5_BUILD_METAL=0: kyty leaves it out)
 #   scripts/build.sh anyps5        AnyPS5 arm64 host libraries (PS5 system libraries, AGC driver, libnps5_gpu.dylib)
 #   scripts/build.sh all           recomp, kosmickrisp, kyty, anyps5
+#   scripts/build.sh keel          (keel/main only, not part of `all`) keel_gpu.dylib into build-keel/; KEEL_LTO=thin, KEEL_PGO=gen|use=<file.profdata> (off by default)
 # Steps and their prerequisites are described in BUILDING.md; each step prints what it produced.
 set -euo pipefail
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/nps5-env.sh"
@@ -53,21 +55,76 @@ anyps5() {
   "$MINOS" --max "$MACOSX_DEPLOYMENT_TARGET" "$out"/libc.prx "$out"/libkernel.prx "$out"/libnps5_gpu.dylib
   echo "built: $out (NPS5_ANYPS5_BUILD defaults to $NPS5_ANYPS5_DIR/build-arm64)"
 }
-kyty() {
+kyty_configure() {
   need cmake ninja glslangValidator
   [ -e "$NPS5_BREW_PREFIX/lib/libSDL3.0.dylib" ] || { echo "build: missing $NPS5_BREW_PREFIX/lib/libSDL3.0.dylib (brew install sdl3)" >&2; exit 2; }
   cd "$NPS5_KYTY_DIR"
   git submodule update --init --recursive --depth 1
-  $N cmake -S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DKYTY_BUILD_LAUNCHER=OFF \
-     -DKYTY_GPU_SDL3_DYLIB="$NPS5_BREW_PREFIX/lib/libSDL3.0.dylib"
+  local cfg=(-S . -B build-arm64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DKYTY_BUILD_LAUNCHER=OFF
+     -DKYTY_GPU_SDL3_DYLIB="$NPS5_BREW_PREFIX/lib/libSDL3.0.dylib")
+  # A Kyty that can leave the Metal renderer out of its project: what is wrong there must not cost the Vulkan one.
+  # (ON is said every time: a build folder remembers an OFF.)
+  if ! grep -q KYTY_METAL_RENDERER CMakeLists.txt; then $N cmake "${cfg[@]}"
+  elif [ "${1:-}" = metal ]; then $N cmake "${cfg[@]}" -DKYTY_METAL_RENDERER=ON
+  else $N cmake "${cfg[@]}" -DKYTY_METAL_RENDERER=ON || $N cmake "${cfg[@]}" -DKYTY_METAL_RENDERER=OFF
+  fi
+}
+# The Metal renderer's library (docs/renderers.md), in the same build folder. Status 1 and one line when there is none: the Vulkan
+# library does not need it, and without it every title starts with Vulkan.
+metal_lib() {
+  local lib=build-arm64/kyty_gpu_psm.dylib log=build-arm64/kyty_gpu_psm.log why=""
+  if ! grep -q 'add_library(kyty_gpu_psm' CMakeLists.txt; then why="this Kyty does not have it"
+  elif ! $N cmake --build build-arm64 -j "$J" --target kyty_gpu_psm 2>&1 | tee "$log"; then why="it does not build on this Mac ($NPS5_KYTY_DIR/$log)"
+  elif [ ! -f "$lib" ]; then why="its build made no library ($NPS5_KYTY_DIR/$log)"
+  elif ! "$MINOS" --max "$MACOSX_DEPLOYMENT_TARGET" "$lib"; then why="it would not run on every macOS we support"
+  fi
+  [ -n "$why" ] || { echo "built: $NPS5_KYTY_DIR/$lib (the Metal renderer, docs/renderers.md)"; return 0; }
+  [ ! -f "$lib" ] || mv -f "$lib" "$lib.old"     # an older one is never left beside a newer Vulkan library
+  echo "build: NO METAL RENDERER: $why. The Vulkan renderer is built, and every title runs with it." >&2
+  return 1
+}
+metal() {
+  kyty_configure metal
+  metal_lib || exit 1
+}
+kyty() {
+  kyty_configure
   $N cmake --build build-arm64 -j "$J" --target kyty_gpu kyty_msl_dump
   "$MINOS" --max "$MACOSX_DEPLOYMENT_TARGET" build-arm64/kyty_gpu.dylib build-arm64/kyty_msl_dump
   echo "built: $NPS5_KYTY_DIR/build-arm64/kyty_gpu.dylib (set NPS5_KYTY_GPU_LIB to it) and kyty_msl_dump (Metal shader generation)"
+  [ "${NPS5_BUILD_METAL:-1}" = 0 ] || metal_lib || true
+}
+# keel_gpu.dylib (project Keel; docs/runtime-keel.md): its own build folder, never the Kyty one. Optional, both off unless asked:
+#   KEEL_LTO=thin               ThinLTO for the whole library
+#   KEEL_PGO=gen                instrumented build (run a title on it: LLVM_PROFILE_FILE=... then `xcrun llvm-profdata merge -o k.profdata *.profraw`)
+#   KEEL_PGO=use=<file.profdata>  profile-guided build from that data (the file must exist)
+keel() {
+  need cmake ninja glslangValidator
+  [ -e "$NPS5_BREW_PREFIX/lib/libSDL3.0.dylib" ] || { echo "build: missing $NPS5_BREW_PREFIX/lib/libSDL3.0.dylib (brew install sdl3)" >&2; exit 2; }
+  cd "$NPS5_KYTY_DIR"
+  grep -q 'add_library(keel_gpu' CMakeLists.txt || { echo "build: this Kyty has no keel_gpu target (the keel/main line has)" >&2; exit 2; }
+  local f=""
+  case "${KEEL_LTO:-}" in "") ;; thin) f="$f -flto=thin" ;; *) echo "build: KEEL_LTO is thin or unset, not '$KEEL_LTO'" >&2; exit 2 ;; esac
+  case "${KEEL_PGO:-}" in
+    "") ;;
+    gen) f="$f -fprofile-instr-generate" ;;
+    use=*) [ -f "${KEEL_PGO#use=}" ] || { echo "build: KEEL_PGO profile data not found: ${KEEL_PGO#use=}" >&2; exit 2; }
+           f="$f -fprofile-instr-use=${KEEL_PGO#use=}" ;;
+    *) echo "build: KEEL_PGO is gen or use=<file.profdata>, not '$KEEL_PGO'" >&2; exit 2 ;;
+  esac
+  [ -z "$f" ] || echo "build: keel_gpu flags:$f"
+  $N cmake -S . -B build-keel -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 -DKYTY_BUILD_LAUNCHER=OFF \
+     -DKYTY_GPU_SDL3_DYLIB="$NPS5_BREW_PREFIX/lib/libSDL3.0.dylib" -DKYTY_METAL_RENDERER=ON \
+     -DCMAKE_C_FLAGS="$f" -DCMAKE_CXX_FLAGS="$f" -DCMAKE_OBJCXX_FLAGS="$f" -DCMAKE_SHARED_LINKER_FLAGS="$f"
+  $N cmake --build build-keel -j "$J" --target keel_gpu
+  [ -f build-keel/keel_gpu.dylib ] || { echo "build: build-keel/keel_gpu.dylib was not produced" >&2; exit 1; }
+  "$MINOS" --max "$MACOSX_DEPLOYMENT_TARGET" build-keel/keel_gpu.dylib
+  echo "built: $NPS5_KYTY_DIR/build-keel/keel_gpu.dylib (NPS5_KEEL_LIB; nps5 run <id> --runtime keel)"
 }
 for step in "${@:-help}"; do
   case "$step" in
-    recomp|kosmickrisp|anyps5|kyty) "$step" ;;
+    recomp|kosmickrisp|anyps5|kyty|metal|keel) "$step" ;;
     all) recomp; kosmickrisp; kyty; anyps5 ;;
-    *) sed -n '2,10p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
   esac
 done

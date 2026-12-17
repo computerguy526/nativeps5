@@ -33,6 +33,12 @@ dialog writes. `nps5 run` has no keymap option yet, so without the launcher the 
 The window keys (F11 fullscreen, F2 performance overlay, Cmd+Q quit and more) are listed in
 [the ASTRO BOT EU 01.019 note](astrobot-eu-01019.md#keys); they work the same for every title.
 
+## Frame rate
+
+The window's title is `NativePS5 <version> - <game>`; no frame rate is shown while you play. F2 (or Cmd+P) shows the performance
+overlay. For the frame rate in the window's title: the menu bar's "Frame Rate in Window Title" (with the Metal renderer), or
+`ENV="NPS5_SHOW_FPS=1"` in `titles/<id>.env` (`--env NPS5_SHOW_FPS=1` for one run).
+
 ## Opt-in number keys (all off by default)
 
 These keys only exist when you turn them on. Off, the keys reach the game as before.

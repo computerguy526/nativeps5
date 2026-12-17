@@ -11,7 +11,7 @@ smoke.tsv: name, scene, mode (quick | full | quick,full), reach (<until spec>@<s
 --quick runs the routes whose mode has quick, the default (full) runs the routes whose mode has full.
 Green / red rule, per route, from run.json and the run's own files (never from a human reading): GREEN needs verdict DONE_UNTIL
 (the reach target was reached: TIMEOUT, ENDED_EARLY and DONE_FIXED are red; CRASH, FAIL_RC<n>, EARLY_BLACK, EARLY_STALL, DUMP_MODIFIED
-are red; rc 86 is red as a memory finding, not a crash), no `[RED]` line in run.err, peak footprint (run.json
+are red; rc 86 is red as a memory finding, not a crash, rc 88 / 89 as the Metal renderer's guard), no `[RED]` line in run.err, peak footprint (run.json
 timings.peak_footprint_mib) at most mem_max_mib, the largest frame after the steady window starts at most stall_ms_max, and a real
 picture: frame dumps (pics.py: not black, not flat) or the last `[pstat]` line (black fraction under 0.9); no picture evidence at all is
 red. A rule whose input is missing (no peak footprint recorded, no frame times) does not turn a route red, but it is listed as
@@ -109,6 +109,8 @@ def judge_route(route, rj, frames, err_text, pic):
     red = r["reasons"]
     if rc == 86:
         red.append("rc 86: memory limit reached (a memory finding, not a fault)")
+    elif rc in (88, 89):
+        red.append("rc %d: the Metal renderer's GPU guard ended the run (%s)" % (rc, "the GPU stopped answering" if rc == 88 else "a GPU error"))
     elif v == "TIMEOUT":
         red.append("reach target %s not reached within %ss" % (route["until"], route["secs"]))
     elif v == "ENDED_EARLY":
@@ -249,8 +251,9 @@ def static_checks(tid, environ, gmod=None, patcher=None):
     out.append(("game.py check", "ok" if rc == 0 else "fail", (buf.getvalue().strip().splitlines() or [""])[-1]))
     try:
         p = g.Profile(*g.find_profile(tid, environ))
-        lst = os.path.join(p.dir, "pipelines.kyplst")
-        if os.path.isfile(lst):
+        for name in ("pipelines.kyplst", "pipelines.metal.kyplst"):
+            lst = os.path.join(p.dir, name)
+            if not os.path.isfile(lst): continue
             import hashlib
             want, passed = None, False
             vp = lst + ".verified"
@@ -260,7 +263,7 @@ def static_checks(tid, environ, gmod=None, patcher=None):
                 passed = re.search(r"^result=verify: no shader code in the list$", rec, re.M) is not None
             with open(lst, "rb") as f: have = hashlib.sha256(f.read()).hexdigest()
             good = want == have and passed
-            out.append(("pipeline list verified", "ok" if good else "fail", "pipelines.kyplst.verified matches" if good else ".verified missing, for other bytes or without a passed proof: nps5 cache verify-list %s" % tid))
+            out.append(("pipeline list verified", "ok" if good else "fail", name + ".verified matches" if good else name + ".verified missing, for other bytes or without a passed proof: nps5 cache verify-list %s" % tid))
     except g.Err:
         pass
     if patcher:

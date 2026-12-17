@@ -91,7 +91,6 @@ levelfix	hero_ape_escape	src=717419584dc68f6231c860c93deb152cdce3f00185c3b06b7b2
 # Order matters: a later row for the same KEY wins. `when` is - or gpu=kyty|anyps5, build=, scene=, class=, and the hardware
 # conditions hw= hw!= gpufam= ram<= cores<= os>= (docs/reference/hardware.md). Rows for hardware nobody has run say `untested`.
 # never: KYTY_EOP_TIMESTAMPS=gpu (the preset's value; Metal counter heaps kernel-panicked the Mac on 2026-11-16)
-env	NPS5_WINDOW_TITLE_NAME=AstroBot	-	window title label
 env	kk_fake_depth_bounds=true	-	KosmicKrisp: Metal has depth bounds only on the newest GPU family
 env	APS5_TEX_MIP_SKIP=1	-	memory
 env	APS5_TEX_MIP_SKIP_LEVELS=2	gpu=anyps5,ram<=16	untested: 16 GB Mac, skip two levels
@@ -150,7 +149,8 @@ env	KYTY_RT_BUDGET_GUARD=1	gpu=kyty	RT dispatches skipped while lanes exhaust th
 env	KYTY_SAVE_LOAD_QUIET_S=20	gpu=kyty	no periodic cache save during or within 20 s after a level load
 env	KK_PIPELINE_ARCHIVE_FLUSH_N=4096	gpu=kyty	KosmicKrisp archive written at exit, not mid level start (a crash loses that session's new entries)
 env	KK_PIPELINE_ARCHIVE_FLUSH_S=1800	gpu=kyty	(same; `nps5 cache prepare` passes the old 32 / 10 s)
-env	KYTY_FPS_LIMIT_MILLI=auto	gpu=kyty	frame cap from the window's display: fixed R Hz -> R/n, adaptive (ProMotion) -> none; presents stay immediate
+env	KYTY_FPS_LIMIT_MILLI=60	gpu=kyty	USER rule (ASTRO capped at 60, 12-11; v2best 12-13): a fixed 60 fps cap on every renderer and display. auto chose 30 on a 60 Hz screen when a frame took more than 16.7 ms (shipped Metal path, M5) and the v1.5.3 Vulkan library has no KYTY_FPS_AUTOCAP_MAX
+env	KYTY_FPS_AUTOCAP_MAX=60	gpu=kyty	the automatic cap never goes above 60 (USER 12-11: ASTRO never above 60 fps), as in the EU profile
 env	KYTY_FAULT_CLASS=1	gpu=kyty	learned read class per guest page: pages the CPU polls every frame stay readable (fewer fault waits)
 env	KYTY_CLEAN_PAGE=1	gpu=kyty	a store to a page whose GPU bytes are already published skips the drain
 env	KYTY_GPU_ACCURACY=low	gpu=kyty	fast math for pixel/compute shaders outside fast-math-deny.txt (our Metal translations stay exact)
@@ -198,3 +198,7 @@ fact.scene_mode_site	0x77bcecc
 fact.level0_size_sites	0x77be670 0x74cef60
 fact.level_open_s	24-30
 fact.picture_after_first_frame_s	40-66
+env	KEEL_CP_WAIT_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KEEL_CP_CARRY_ASK=1	gpu=kyty,runtime=keel	Keel command processor: ask at open-tick label waits / carry flushes like Kyty (USER OK 12-14: Rayman TNT1 19.5 -> 16.3 ms, SAROS 17.25 -> 16.9, ASTRO/Playroom neutral; work/research/keeldrain-2026-12-14.md)
+env	KYTY_CFG_BREAK_MERGE=1	gpu=kyty	shader CFG structuring: a break-merge shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; cfgfix-reach: 0 of 180 Sparta and 0 of 427/1728 ASTRO stages changed)
+env	KYTY_CFG_SKIP_ROUTE=1	gpu=kyty	shader CFG structuring: a skip-route shape that fell back to the dispatcher loop is structured (Kyty psm-cronosshader c4d4dc839; same reach result as KYTY_CFG_BREAK_MERGE)

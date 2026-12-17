@@ -20,6 +20,11 @@
                                                                       the archive holds those pipelines (the next start compiles nothing)
   nps5 cache check   <id> [--scene NAME ...] [--secs N] [--dry-run]   first-visit runs on a clone of the prepared cache: live compiles, stalls
   nps5 cache status  <id>                                              fresh | partial | prepared | stale (exit 0 only when prepared)
+  nps5 cache clear   <id> --renderer metal|vulkan [--dry-run]          remove that renderer's compiled shaders; your journals stay
+
+The Metal renderer (docs/renderers.md) has its own cache, <scratch>/cache/<id>/metal. `prepare` fills the cache of the renderer a start
+would use now, or of --renderer metal|vulkan: for Metal it is one start that builds the pipeline list and exits. `status` names both
+(--renderer metal: that one alone, and its exit code). Everything else here is about the Vulkan renderer's caches.
 
 Identity is derived, never typed. stack key = 8 hex of sha256(list sha256, Kyty commit, KosmicKrisp commit, ps5recomp commit,
 NPS5_HW_CACHE_KEY of hwpresets). A commit is the checkout's HEAD, with +<hash of the uncommitted changes> when its tracked files
@@ -42,7 +47,7 @@ list did not hold, so without it every recorded pipeline with a list shader is d
 code=ue5 titles: only with =1). NPS5_CACHE_IDENTITY_ALIASES=1 adds `--identity-aliases` (journal records of older builds; needs a tool
 that knows the option).
 Tool: $NPS5_KYPLST_TOOL, else <kyty>/build-arm64/kyty_pipeline_list. Exit codes: 0 ok, 1 failed / stale, 2 usage."""
-import hashlib, importlib.util, json, os, re, shlex, shutil, signal, subprocess, sys, threading, time
+import copy, hashlib, importlib.util, json, os, re, shlex, shutil, signal, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))
@@ -51,6 +56,7 @@ import run as runmod  # noqa: E402
 import metal as metalmod  # noqa: E402
 import kyplst as kyplstmod  # noqa: E402
 import prepstate  # noqa: E402
+import renderer as renderermod  # noqa: E402
 
 STALL_MS = 250.0
 # v14prep: the driver cache file cap the replay limit is sized for. Kyty discards a driver cache above KYTY_DRIVER_CACHE_MAX_MB (its
@@ -396,8 +402,9 @@ def ensure_code_store(ctx, force=False, log=print):
         return None
     from unitycode import ensure
     try:
+        from unitycode import codestore
         return ensure.ensure_copy(unity_master_path(ctx), unity_store_path(ctx), ctx.tid, cache_opts(ctx.p).get("app_ver", ""),
-                                  lambda: game_source(ctx), force=force, log=log)
+                                  lambda: game_source(ctx), force=force, log=log, forms=codestore.forms_of(cache_opts(ctx.p).get("code_forms", "")))
     except (OSError, ValueError) as e:
         raise CacheError("code store of %s: %s" % (ctx.tid, e), 1)
 
@@ -416,8 +423,44 @@ def launch_words(ctx, app0):
         metalmod.launch_words(ctx.dir, os.path.join(ctx.p.dir, metalmod.LIST_NAME), ctx.environ)[0]
 
 
-def run_cmd(tid, tag, scene, secs, words, cls="func"):
-    cmd = [sys.executable, os.path.join(REPO, "scripts", "nps5"), "run", tid, "--class", cls, "--tag", tag, "--secs", str(secs)]
+METAL_LIST_NAME = "pipelines.metal.kyplst"
+
+
+def metal_view(ctx):
+    """The context as the Metal renderer's cache sees it: its own list (games/<id>/pipelines.metal.kyplst: the Vulkan renderer's entries and
+    those only it asks for), where the title has one; else the one they share."""
+    own = os.path.join(ctx.p.dir, METAL_LIST_NAME)
+    if not os.path.isfile(own):
+        return ctx
+    out = copy.copy(ctx)
+    out.list_path, out.list_sha = own, file_sha(own)
+    return out
+
+
+def metal_words(tid, environ, directory, app0, make=True):
+    """-> ([(key, value)], [note]): the pipeline list of a run on the Metal renderer (metal_view), whose cache folder is `directory`
+    (renderer.py); a title without a list fills its cache while it is played. The code of packed shader libraries has its store in that
+    folder too, so that neither renderer's cache depends on the other's."""
+    try:
+        cx = metal_view(context(tid, environ, kinds=("kyplst", "journal", "none")))
+    except CacheError:
+        return [("KYTY_PIPELINE_LIST", "0")], []       # no `cache` row
+    cx.dir = directory
+    if not app0 or not os.path.isfile(cx.list_path):
+        return [("KYTY_PIPELINE_LIST", "0")], []
+    notes = []
+    if make and unity_row(cx.p):
+        try:
+            ensure_code_store(cx, log=notes.append)
+        except CacheError as e:
+            notes.append("WARNING: %s: the list's runtime shaders stay unresolved" % e)
+    return ([("KYTY_PIPELINE_LIST", cx.list_path), ("KYTY_PIPELINE_LIST_APP_VER", cache_opts(cx.p).get("app_ver", "")),
+             ("KYTY_PIPELINE_LIST_EXE", os.path.join(app0, "eboot.bin"))] + ue5_words(cx) + unity_words(cx)), notes
+
+
+def run_cmd(tid, tag, scene, secs, words, cls="func", renderer="vulkan"):
+    """One run of this tool. Always with a renderer: what it fills is that renderer's cache, whatever the profile chooses for play."""
+    cmd = [sys.executable, os.path.join(REPO, "scripts", "nps5"), "run", tid, "--class", cls, "--tag", tag, "--secs", str(secs), "--renderer", renderer]
     if scene:
         cmd += ["--scene", scene]
     for k, v in words:
@@ -710,6 +753,17 @@ def export_base_words(ctx, rebuild=False):
     return w
 
 
+def runtime_code_words(ctx, journal_dir):
+    """code=ue5 / code=unity: nearly every journaled shader is runtime code (found in no file of the game as such, only in the player's
+    code store), and `export` drops such a code without --runtime-code. `nps5 cache share` always said so; `merge` did not, so a
+    recording of a Unity title added nothing to its list (PPSA28997 2026-12-13: 3 journaled boot programs, "+0"). `merge` says it for
+    code=unity titles only (code=ue5 lists are made by tools/ue5, which pass the word themselves)."""
+    if not (ue5_row(ctx.p) or unity_row(ctx.p)):
+        return []
+    store = next((q for q in (os.path.join(journal_dir, ctx.tid + ".codestore"), os.path.join(ctx.dir, ctx.tid + ".codestore")) if os.path.isfile(q)), "")
+    return ["--runtime-code"] + (["--code-store", store] if store else [])
+
+
 def recordings(ctx, extra):
     out = []
     for base in [os.path.join(ctx.root, "rec")] if not extra else []:
@@ -753,8 +807,8 @@ def cmd_merge(ctx, o, runner):
         n = os.path.basename(d.rstrip("/"))
         out = os.path.join(out_dir, n + ".kyplst")
         r = runner([tool, "export", "--out", out, "--game", app0, "--shaders", os.path.join(d, ctx.tid + ".shaders.journal"),
-                    "--pipelines", os.path.join(d, ctx.tid + ".pipelines.journal"), "--producer", "nps5-cache-" + n] + export_base_words(ctx, o["rebuild"]),
-                   env=ctx.environ, capture=True)
+                    "--pipelines", os.path.join(d, ctx.tid + ".pipelines.journal"), "--producer", "nps5-cache-" + n] + (runtime_code_words(ctx, d) if unity_row(ctx.p) else [])
+                   + export_base_words(ctx, o["rebuild"]), env=ctx.environ, capture=True)
         if r[0] != 0:
             print("export %s FAILED:\n%s" % (n, r[1])); failed.append(n); continue
         lists.append(out); print("export %s: ok" % n)
@@ -845,10 +899,7 @@ def cmd_share(ctx, o, runner):
     exp = []
     for i, d in enumerate(dirs):
         out = os.path.join(work, "j%d.kyplst" % i)
-        xw = []
-        if ue5_row(ctx.p) or unity_row(ctx.p):     # code=ue5 / code=unity: nearly every journaled shader is runtime code, found only in the player's code store
-            store = next((q for q in (os.path.join(d, ctx.tid + ".codestore"), os.path.join(ctx.dir, ctx.tid + ".codestore")) if os.path.isfile(q)), "")
-            xw = ["--runtime-code"] + (["--code-store", store] if store else [])
+        xw = runtime_code_words(ctx, d)
         rc, text = runner([tool, "export", "--out", out, "--game", app0, "--shaders", os.path.join(d, ctx.tid + ".shaders.journal"),
                            "--pipelines", os.path.join(d, ctx.tid + ".pipelines.journal"), "--producer", producer] + xw + export_base_words(ctx),
                           env=ctx.environ, capture=True)
@@ -1036,10 +1087,18 @@ def cmd_verify_list(ctx, o, runner):
 PROGRESS_RE = re.compile(r"^(?:\[[^\]]*\]\s*)?((?:Shader precompile|Pipeline replay|Prepare shaders|Helper prewarm): .*)$", re.M)
 
 
+METAL_PROGRESS_RE = re.compile(r"^KYTY_EVENT: prepare-progress .*?shaders=(\d+)/(\d+) pipelines=(\d+)/(\d+) compute=(\d+)/(\d+)", re.M)
+METAL_DONE_RE = re.compile(r"^KYTY_EVENT: prepare-done .*?seconds=(\d+) shaders=(\d+) pipelines=(\d+) .*?compute=(\d+)", re.M)
+
+
 def progress_line(text):
     """The newest progress line of a prepare's log ('Pipeline replay: 512/1544 (33%): ...'), shortened for a terminal; '' when none."""
     m = PROGRESS_RE.findall(text)
-    return m[-1].strip()[:110] if m else ""
+    if not m:                                  # the Metal renderer counts shaders, pipelines and kernels
+        m = METAL_PROGRESS_RE.findall(text)
+        n = [int(x) for x in m[-1]] if m else []
+        return "Metal shaders: %d/%d (%d%%)" % (sum(n[::2]), sum(n[1::2]), 100 * sum(n[::2]) // max(1, sum(n[1::2]))) if n else ""
+    return m[-1].strip()[:110]
 
 
 REPLAY_COUNT_RE = re.compile(r"Pipeline replay: (\d+)/(\d+)")
@@ -1364,6 +1423,8 @@ def cmd_prepare(ctx, o, runner):
     """`nps5 cache prepare`. The console text (the Metal shader counts, pass lines, resume notes) is also written to
     <scratch>/runs/<id>/cache-prepare/prepare.out, next to the last pass's run.out / run.err: the release gate
     (shadergate prepare <run dir>) reads the "Metal shaders: ... match on this Mac" line from there, so a run dir alone is enough."""
+    if chosen_renderer(ctx, o) == "metal":
+        return prepare_metal(ctx, o, runner)
     if o.get("dry"):
         return _cmd_prepare(ctx, o, runner)
     tee, old = _Tee(sys.stdout), sys.stdout
@@ -1391,6 +1452,122 @@ def cmd_prepare(ctx, o, runner):
                     f.write("".join(tee.parts))
         except OSError as e:
             print("prepare: warning: %s not written (%s)" % (PREPARE_LOG, e), flush=True)
+
+
+# ---------------------------------------------------------------- the Metal renderer's cache (renderer.py, docs/renderers.md)
+def chosen_renderer(ctx, o):
+    """The renderer `prepare` is for: --renderer, else the one a start of the title would use now."""
+    flag = o.get("renderer")
+    if flag == "vulkan" or (flag is None and not ctx.p.get("metal_renderer")):
+        return "vulkan"
+    choice, facts = renderermod.choose(ctx.tid, ctx.environ, flag, titles=ctx.titles)
+    if choice is None:
+        raise CacheError(facts["error"], 2)
+    for l in choice.lines:
+        print("prepare: " + l, flush=True)
+    return choice.renderer
+
+
+def metal_prepared(ctx):
+    """-> (state, line) of the Metal cache: prepared | stale (made from another list) | fresh."""
+    ctx = metal_view(ctx)
+    d = renderermod.cache_dir(ctx.scratch, ctx.tid)
+    line = renderermod.cache_line(d)
+    prep = read_kv(os.path.join(d, "prepared.tsv"))
+    if not prep or prep.get("rc") != "0":
+        return "fresh", line
+    if prep.get("list") != ctx.list_sha:
+        return "stale", line + "; the pipeline list changed since: the next start prepares what is new"
+    return "prepared", line
+
+
+def prepare_metal(ctx, o, runner):
+    """`nps5 cache prepare` for the Metal renderer: one start that builds every shader and pipeline of the list into the title's Metal
+    cache folder and exits before the game runs. Nothing is removed first: what is there already is kept and takes no time."""
+    ctx = metal_view(ctx)
+    app0_of(ctx, o["dry"])
+    if not os.path.isfile(ctx.list_path):
+        raise CacheError("no %s: nothing to prepare, the Metal renderer fills its cache while you play" % ctx.list_path, 2)
+    d = renderermod.cache_dir(ctx.scratch, ctx.tid)
+    cmd = run_cmd(ctx.tid, "cache-prepare", None, o["secs"] or PREPARE_SECS, [("KYTY_PIPELINE_LIST_PREPARE", "1")], renderer="metal")
+    if o["dry"]:
+        print("[dry-run] Metal cache dir %s\n  %s" % (d, " ".join(shlex.quote(c) for c in cmd)))
+        return 0
+    rd, t0 = os.path.join(ctx.scratch, "runs", ctx.tid, "cache-prepare"), time.time()
+    tail = ProgressTail(rd, "Metal renderer"); tail.start()
+    try:
+        rc = _call(cmd, ctx, runner)
+    finally:
+        tail.done()
+    done = None
+    out = os.path.join(rd, "run.out")
+    if os.path.isfile(out) and os.stat(out).st_mtime >= t0 - 2:      # this run's, not an earlier one's
+        m = METAL_DONE_RE.findall(renderermod.log_tail(out))
+        done = [int(x) for x in m[-1]] if m else None
+    rc = rc or (0 if done else 1)              # an exit without that line: the window was closed, or the list was not read
+    n = done or [0, 0, 0, 0]
+    os.makedirs(d, exist_ok=True)
+    pt = os.path.join(d, "prepared.tsv")
+    with open(pt + ".tmp", "w") as f:
+        f.write("# written by nps5 cache prepare; read by nps5 cache status and nps5 doctor\n")
+        for k, v in (("renderer", "metal"), ("date", time.strftime("%Y-%m-%d", time.gmtime())), ("rc", rc), ("wall_s", int(time.time() - t0)), ("list", ctx.list_sha),
+                     ("shaders", n[1]), ("pipelines", n[2]), ("kernels", n[3])):
+            f.write("%s=%s\n" % (k, v))
+    os.replace(pt + ".tmp", pt)
+    if rc == 0:
+        print("prepare: the Metal renderer built %d shaders, %d pipelines and %d compute kernels in %d s" % (n[1], n[2], n[3], n[0]))
+    else:
+        print("prepare: stopped before the end; what is built is kept, and the next `nps5 cache prepare %s` (or the next start) goes on from there" % ctx.tid)
+    print("prepare: rc=%s, %s" % (rc, d))
+    return 0 if rc == 0 else 1
+
+
+def title_running(ctx):
+    """True while a run holds the title lock (run.py Queue)."""
+    guard = ctx.environ.get("NPS5_GUARD_DIR") or os.path.join(ctx.scratch, "guard")
+    try:
+        with open(os.path.join(guard, "title.lock", "pid")) as f:
+            os.kill(int(f.read().strip()), 0)
+        return True
+    except PermissionError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def clear_plan(ctx, renderer):
+    """-> (folder, [names to remove], [names that stay]) of `nps5 cache clear`. What stays is the player's own: the journals of their
+    sessions (and the code stores made from their game), and what the GPU guard has learned."""
+    d = renderermod.cache_dir(ctx.scratch, ctx.tid) if renderer == "metal" else ctx.dir
+    names = sorted(os.listdir(d)) if os.path.isdir(d) else []
+    stays = lambda n: n.endswith((".journal", ".codestore")) or (renderer == "metal" and n in ("guard", ctx.tid + ".list"))
+    return d, [n for n in names if not stays(n)], [n for n in names if stays(n)]
+
+
+def cmd_clear(ctx, o, runner):
+    """nps5 cache clear <id> --renderer metal|vulkan: the compiled shaders of one renderer go; the next start (or prepare) builds them."""
+    if o.get("renderer") is None:
+        raise CacheError("say which: nps5 cache clear %s --renderer metal (or vulkan)" % ctx.tid, 2)
+    if title_running(ctx) and not o["dry"]:
+        raise CacheError("a title is running: its cache is in use")
+    d, go, stay = clear_plan(ctx, o["renderer"])
+    size = sum(renderermod.tree_size(p) if os.path.isdir(p) else os.lstat(p).st_blocks * 512 for p in (os.path.join(d, n) for n in go))
+    print("%s%s of %s in %s%s" % ("[dry-run] would remove " if o["dry"] else "removing ", renderermod.mb(size), renderermod.NAMES[o["renderer"]], d,
+                                  "; stays: " + ", ".join(stay) if stay else ""), flush=True)
+    if o["dry"]:
+        return 0
+    for n in go:
+        p = os.path.join(d, n)
+        if not inside(d, ctx.root):
+            raise CacheError("refusing to delete %s: not inside %s" % (p, ctx.root))
+        if os.path.isdir(p) and not os.path.islink(p):
+            shutil.rmtree(p, ignore_errors=True)
+        else:
+            os.remove(p)
+    om = os_metal_dir(ctx.metal) if o["renderer"] == "vulkan" else None
+    if om and os.path.isdir(om):
+        shutil.rmtree(om, ignore_errors=True)
+    return 0
 
 
 def _health_line(ctx, rd):
@@ -2541,8 +2718,14 @@ def cmd_check(ctx, o, runner):
 
 
 def cmd_status(ctx, o, runner):
+    if o.get("renderer") == "metal":
+        st, line = metal_prepared(ctx)
+        print("title %s, Metal renderer: %s" % (ctx.tid, line)); print("state: %s" % st)
+        return 0 if st == "prepared" else 1
     st, lines = status(ctx)
     print("\n".join(lines)); print("state: %s" % st)
+    if o.get("renderer") is None and ctx.p.get("metal_renderer"):
+        print("Metal renderer (docs/renderers.md): %s: %s" % metal_prepared(ctx))
     return 0 if st == "prepared" else 1
 
 
@@ -2554,9 +2737,9 @@ def default_runner(cmd, env=None, capture=False):
 
 
 def parse(argv):
-    o = dict(scene=[], secs=None, dry=False, rebuild=False, write=False, single=False, nowarm=False, list=None, shaders=[], contrib=[], pr=False, confirm=None, reproduce=False, **{"from": []})
+    o = dict(scene=[], secs=None, renderer=None, dry=False, rebuild=False, write=False, single=False, nowarm=False, list=None, shaders=[], contrib=[], pr=False, confirm=None, reproduce=False, **{"from": []})
     pos, i = [], 0
-    VAL = {"--scene": "scene", "--from": "from", "--shaders": "shaders", "--secs": "secs", "--list": "list"}
+    VAL = {"--scene": "scene", "--from": "from", "--shaders": "shaders", "--secs": "secs", "--list": "list", "--renderer": "renderer"}
     while i < len(argv):
         a = argv[i]
         if a == "--contrib":                       # takes every following non-option word (a shell glob)
@@ -2577,13 +2760,17 @@ def parse(argv):
             pos.append(a)
         i += 1
     if len(pos) != 2:
-        raise CacheError("usage: nps5 cache record|merge|share|verify-list|prepare|heal|metal|check|status <id> [options]; see --help", 2)
+        raise CacheError("usage: nps5 cache record|merge|share|verify-list|prepare|heal|metal|check|status|clear <id> [options]; see --help", 2)
     if o["secs"] is not None and not re.fullmatch(r"\d+", o["secs"]):
         raise CacheError("--secs must be a number", 2)
+    if o["renderer"] is not None and (pos[0] not in RENDERER_CMDS or o["renderer"] not in renderermod.RENDERERS):
+        raise CacheError("--renderer metal|vulkan goes with %s" % ", ".join(RENDERER_CMDS), 2)
     return pos[0], pos[1], o
 
 
-CMDS = {"heal": cmd_heal, "metal": cmd_metal, "record": cmd_record, "merge": cmd_merge, "share": cmd_share, "verify-list": cmd_verify_list, "prepare": cmd_prepare, "check": cmd_check, "status": cmd_status}
+CMDS = {"heal": cmd_heal, "metal": cmd_metal, "record": cmd_record, "merge": cmd_merge, "share": cmd_share, "verify-list": cmd_verify_list, "prepare": cmd_prepare, "check": cmd_check, "status": cmd_status,
+        "clear": cmd_clear}
+RENDERER_CMDS = ("prepare", "status", "clear")      # the commands that know both renderers
 
 
 def main(argv, environ=None, runner=default_runner, ctx=None):
@@ -2593,7 +2780,8 @@ def main(argv, environ=None, runner=default_runner, ctx=None):
         cmd, tid, o = parse(argv)
         if cmd not in CMDS:
             raise CacheError("unknown cache command %s" % cmd, 2)
-        ctx = ctx or context(tid, dict(os.environ if environ is None else environ))
+        kinds = ("kyplst", "journal", "none") if cmd in ("status", "clear") and o["renderer"] == "metal" else ("kyplst",)
+        ctx = ctx or context(tid, dict(os.environ if environ is None else environ), kinds=kinds)
         return CMDS[cmd](ctx, o, runner)
     except CacheError as e:
         print("nps5 cache: %s" % e, file=sys.stderr); return e.code

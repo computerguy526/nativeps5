@@ -30,8 +30,8 @@ run with the Kyty back end; not every level has been played through, and the kno
   texture, so dust and puffs came out black; `KYTY_PS_INPUT_STANDIN` gives 24 listed bindings a neutral light value instead, only where
   that placeholder is bound (`KYTY_PS_INPUT_STANDIN_ONLY`; the address was recorded on one Mac, an M4 Pro with 24 GB: if dust is still
   black on yours, please report it). Off: `--env KYTY_PS_INPUT_STANDIN=`.
-- **Frame pacing:** a 30 fps frame pacer is on by default (`KYTY_PACER=30`): on an M4 Pro 96-98 % of the frames land on 33.3 +-2 ms
-  and the game runs at real time (speed 1.00). `--env KYTY_PACER=0` runs uncapped.
+- **Frame cap:** the game is capped at 60 fps (`KYTY_FPS_LIMIT_MILLI=60`, frame pacer off with `KYTY_PACER=0`; uncapped it misbehaves).
+  Earlier builds paced at 30 fps (`KYTY_PACER=30`: 96-98 % of the frames on 33.3 +-2 ms, speed 1.00).
 - **Game speed:** the game's tick scheduler runs fixed 1/60 s ticks but clamps the frame time to 2/60 s, so below 30 fps it ran slower
   than real time; the profile raises the clamp to 4/60 s (`NPS5_TICK_MAXDT`, applied only after the scheduler object's vtable and mode
   match this build; the tick itself stays 1/60 s).

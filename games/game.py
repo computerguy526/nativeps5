@@ -3,10 +3,11 @@
 
   game.py list                                   profiles found (repo games/, then NPS5_GAMES_DIR), stage, gpu, package build
   game.py <id> <key>                             every row of one key (columns TAB separated)
-  game.py <id> --env [--gpu G] [--scene S] [--build B] [--class C] [--hw H] [--explain]
+  game.py <id> --env [--gpu G] [--scene S] [--build B] [--class C] [--hw H] [--renderer R] [--runtime kyty|keel] [--explain]
                                                  resolved KEY=VALUE words, one per line (preset, hardware defaults,
                                                  derived switches, env rows). --hw auto (default: this Mac, or NPS5_HW),
-                                                 none, or a spec such as m1-16g (scripts/nps5lib/hw.py)
+                                                 none, or a spec such as m1-16g (scripts/nps5lib/hw.py); --renderer vulkan
+                                                 (default) or metal: the rows with that condition
   game.py <id> --scene <name>                    the resolved scene row (level:<x> fills the level:* template)
   game.py check [<id>]                           validate profile(s) against games/schema.tsv
 Search path: games/ (next to this file), then each folder of NPS5_GAMES_DIR (colon separated); NPS5_GAMES_FIRST=1
@@ -20,10 +21,16 @@ REPO = os.path.dirname(HERE)
 MEM_LIMIT_MAX = 18944
 STAGES = ["S0", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8"]
 ENV_KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
-COND_NAMES = {"gpu": {"kyty", "anyps5"}, "build": None, "scene": None, "class": {"func", "perf"}}
+COND_NAMES = {"gpu": {"kyty", "anyps5"}, "build": None, "scene": None, "class": {"func", "perf"},
+              "renderer": {"metal", "vulkan"}, "mac": {"tested", "untested"}, "runtime": {"kyty", "keel"}}
+RENDERERS = ("metal", "vulkan")
+RUNTIMES = ("kyty", "keel")          # keel/main only: `runtime=keel` conditions hold only for `nps5 run --runtime keel`; every other row holds as before
+METAL_LEVELS = ("open", "flag")      # `metal_renderer`: who may choose Metal for the title (docs/renderers.md)
+METAL_MACS = "metal-macs.tsv"        # the Macs the Metal renderer was tested on (the condition mac=tested)
 # hardware conditions (docs/reference/hardware.md): hw=<machine class or chip> hw!=<...> gpufam=<g13..g17> gpufam!=<...>
-# ram<=N ram>=N (GB)  cores<=N cores>=N (performance cores)  os<=N os>=N (macOS major version)
-HW_COND = re.compile(r"(hw|gpufam)(=|!=)([a-z0-9-]+)|(ram|cores|os)(<=|>=)(\d+)")
+# ram<=N ram>=N (GB)  cores<=N cores>=N (performance cores)  os<=N os>=N (macOS major version)  gen<=N gen>=N (Apple M<n>)
+# osbuild=<build> osbuild!=<build> (macOS build, 25G83)
+HW_COND = re.compile(r"(hw|gpufam)(=|!=)([a-z0-9-]+)|(osbuild)(=|!=)([A-Za-z0-9]+)|(ram|cores|os|gen)(<=|>=)(\d+)")
 HW_PLACEHOLDERS = ("{gpufam}", "{osbuild}", "{hw}")
 HW_DEFAULTS = "hw-defaults.tsv"
 ABS_TOKEN = re.compile(r"(^|[=:])(/[A-Za-z0-9_.~-]|~/|[A-Za-z]:[\\/])")
@@ -173,11 +180,12 @@ def parse_when(s):
     for c in s.split(","):
         m = HW_COND.fullmatch(c)
         if m:
-            out.append((m.group(1) + m.group(2), m.group(3)) if m.group(1) else (m.group(4) + m.group(5), m.group(6)))
+            n, op, val = [x for x in m.groups() if x is not None]
+            out.append((n + op, val))
             continue
         n, eq, val = c.partition("=")
         if not eq or n not in COND_NAMES or not val:
-            return None, "bad condition %r (gpu= build= scene= class= hw= hw!= gpufam= gpufam!= ram<= ram>= cores<= cores>= os<= os>=)" % c
+            return None, "bad condition %r (gpu= build= scene= class= renderer= runtime= mac= hw= hw!= gpufam= gpufam!= osbuild= osbuild!= ram<= ram>= cores<= cores>= os<= os>= gen<= gen>=)" % c
         if COND_NAMES[n] is not None and val not in COND_NAMES[n]:
             return None, "%s= must be one of %s" % (n, "|".join(sorted(COND_NAMES[n])))
         out.append((n, val))
@@ -209,7 +217,9 @@ def v_cache(v, a):
         if k == "app_ver" and not re.fullmatch(r"\d+(\.\d+)+", val): return "app_ver must look like 01.007.000"
         if k == "dir" and val != "player": return "dir must be player"
         if k == "code" and val not in ("ue5", "unity"): return "code must be ue5 or unity"
-        if k not in ("kind", "limit_mb", "cap_mb", "app_ver", "dir", "code"): return "unknown cache word %r" % k
+        if k == "code_forms" and val != "all": return "code_forms must be all"
+        if k not in ("kind", "limit_mb", "cap_mb", "app_ver", "dir", "code", "code_forms"): return "unknown cache word %r" % k
+    if kv.get("code_forms") and kv.get("code") != "unity": return "code_forms needs code=unity"
     if kv.get("code") and (kv.get("kind") != "kyplst" or kv.get("dir") != "player"): return "code=ue5 / code=unity needs kind=kyplst and dir=player"
 def v_ue5(v, a):
     w = " ".join(v).split(); kv = dict(x.partition("=")[::2] for x in w)
@@ -251,11 +261,26 @@ def v_usersettings(v, a):
         m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); m.parse_row(v)
     except ValueError as e: return str(e)
 def v_stage(v, a): return None if len(v) == 1 and v[0] in STAGES else "S0..S8 expected"
+def v_renderer(v, a):
+    if not v or v[0] not in RENDERERS: return "first column must be metal or vulkan"
+    if len(v) > 3: return "at most 3 columns (renderer, when, why)"
+    conds, e = parse_when(v[1] if len(v) > 1 else "-")
+    if e: return e
+    bad = [n for n, _ in conds if n in ("renderer", "scene", "class", "runtime")]
+    if bad: return "%s= cannot decide the renderer (it is chosen before the scene, for the whole run)" % bad[0]
+    if v[0] == "metal" and (len(v) < 3 or not v[2].strip()): return "a metal row needs a reason (third column)"
+def v_metal_renderer(v, a):
+    if not v or v[0] not in METAL_LEVELS: return "first column must be %s" % " or ".join(METAL_LEVELS)
+    if len(v) > 3: return "at most 3 columns (level, what the Mac needs, a sentence for the player)"
+    conds, e = parse_when(v[1] if len(v) > 1 else "-")
+    if e: return e
+    if [n for n, _ in conds if not is_hw_cond(n)]: return "only hardware conditions say what the Mac needs"
 
 VALIDATORS = {"text": v_text, "id": v_id, "int": v_int, "hex": v_hex, "wxh": v_wxh, "wxh_opt": v_wxh_opt, "enum": v_enum,
               "version": v_version, "words": v_words, "relpath": v_relpath, "build": v_build, "lineage": v_lineage,
               "kvwords": v_kvwords, "envrow": v_envrow, "forbidrow": v_forbid, "marker": v_marker, "runsecs": v_runsecs,
-              "cache": v_cache, "ue5row": v_ue5, "scenery": v_scenery, "sceneryset": v_sceneryset, "drawskip": v_drawskip, "levelfix": v_levelfix, "addrbuild": v_addrbuild, "usersettings": v_usersettings, "stage": v_stage}
+              "cache": v_cache, "ue5row": v_ue5, "scenery": v_scenery, "sceneryset": v_sceneryset, "drawskip": v_drawskip, "levelfix": v_levelfix, "addrbuild": v_addrbuild, "usersettings": v_usersettings, "stage": v_stage,
+              "rendererrow": v_renderer, "metalrow": v_metal_renderer}
 
 
 def mem_limit_error(k, val, limit=MEM_LIMIT_MAX):
@@ -384,6 +409,14 @@ def check_profile(p, schema):
         if c[0] == "env" and len(c) > 1 and "=" in c[1]:
             for f in forb:
                 if forbidden_match(c[1], f): E("game.tsv", n, "env %s is refused by env_forbidden %s" % (c[1], f))
+    # the Metal renderer: a row that chooses it, or an environment row for it, needs the row that allows it
+    level = (p.get("metal_renderer") or [[None]])[0][0]
+    if any(c and c[0] == "metal" for c in p.get("renderer")):
+        if level is None: E("game.tsv", None, "a `renderer metal` row needs a `metal_renderer` row")
+        elif level == "flag": E("game.tsv", None, "`metal_renderer flag` (only --renderer metal) and a `renderer metal` row contradict each other")
+    if level is None and any(len(c) > 1 and ("renderer", "metal") in (parse_when(c[1])[0] or []) for c in p.get("env")):
+        E("game.tsv", None, "env rows with renderer=metal need a `metal_renderer` row")
+    if level is not None and p.one("gpu") != "kyty": E("game.tsv", None, "metal_renderer needs `gpu kyty`")
     # preset file
     preset = p.one("preset")
     if preset and v_relpath([preset], "") is None and not os.path.isfile(os.path.join(REPO, preset)) and not p.provisional:
@@ -537,7 +570,7 @@ def resolve_build(p, want):
 
 
 def is_hw_cond(n):
-    return n.rstrip("<>!=") in ("hw", "gpufam", "ram", "cores", "os")
+    return n.rstrip("<>!=") in ("hw", "gpufam", "osbuild", "ram", "cores", "os", "gen")
 
 
 def hw_cond_holds(n, val, hw):
@@ -545,11 +578,11 @@ def hw_cond_holds(n, val, hw):
     field it needs is unknown."""
     if not hw: return False
     base, op = n.rstrip("<>!="), n[len(n.rstrip("<>!=")):]
-    if base in ("hw", "gpufam"):
-        have = [hw.get("class"), hw.get("chip_key")] if base == "hw" else [hw.get("gpufam")]
+    if base in ("hw", "gpufam", "osbuild"):
+        have = [hw.get("class"), hw.get("chip_key")] if base == "hw" else [hw.get(base)]
         if not have[0] or have[0] == "unknown": return False
         return (val in have) == (op == "=")
-    x = {"ram": hw.get("ram_gb"), "cores": hw.get("pcores"), "os": hw.get("os_major")}[base]
+    x = {"ram": hw.get("ram_gb"), "cores": hw.get("pcores"), "os": hw.get("os_major"), "gen": hw.get("gen")}[base]
     if not x: return False
     return x <= int(val) if op == "<=" else x >= int(val)
 
@@ -621,7 +654,66 @@ def cond_holds(conds, ctx):
         if n == "class" and ctx["class"] != val: return False
         if n == "build" and not (ctx["version"].startswith(val) or (ctx["eboot"] and ctx["eboot"].startswith(val))): return False
         if n == "scene" and val not in ctx["scene_names"]: return False
+        if n == "renderer" and ctx.get("renderer", "vulkan") != val: return False
+        if n == "mac" and ctx.get("mac", "untested") != val: return False
+        if n == "runtime" and ctx.get("runtime", "kyty") != val: return False
     return True
+
+
+# ---------------------------------------------------------------- renderer (docs/renderers.md)
+def metal_mac_rows():
+    """Rows of games/metal-macs.tsv: the Macs the Metal renderer was tested on."""
+    path = os.path.join(HERE, METAL_MACS)
+    return read_rows(path) if os.path.isfile(path) else []
+
+
+def check_metal_macs(rows=None):
+    errs = []
+    for n, c in metal_mac_rows() if rows is None else rows:
+        where = "%s:%d: error: " % (METAL_MACS, n)
+        if c[0] != "mac" or len(c) < 4: errs.append(where + "needs mac<TAB>conditions<TAB>titles<TAB>what was run"); continue
+        conds, e = parse_when(c[1])
+        if e: errs.append(where + e); continue
+        if not conds or not all(is_hw_cond(k) for k, _ in conds): errs.append(where + "needs hardware conditions (hw= gpufam= os>= ram>= ...)")
+        if not (c[2] == "*" or all(re.fullmatch(r"[A-Z]{4}\d{5}", t) for t in c[2].split(","))): errs.append(where + "titles must be ids with commas between them, or *")
+        if not c[3].strip(): errs.append(where + "needs what was run there")
+    return errs
+
+
+def mac_tested(tid, hw, rows=None):
+    """True when a row of games/metal-macs.tsv covers this title on this Mac. An unknown Mac is never tested."""
+    for _, c in metal_mac_rows() if rows is None else rows:
+        if c[0] != "mac" or len(c) < 3: continue
+        conds, e = parse_when(c[1])
+        if not e and conds and (c[2] == "*" or tid in c[2].split(",")) and all(is_hw_cond(k) and hw_cond_holds(k, v, hw) for k, v in conds):
+            return True
+    return False
+
+
+def renderer_row(p, hw=None, build=None, gpu=None, mac_rows=None):
+    """What the profile's `renderer` rows say for this Mac -> dict(renderer, when, why, tested). The last row whose conditions hold
+    wins; no row: vulkan."""
+    ver, eb = resolve_build(p, build)
+    tested = mac_tested(p.id, hw, mac_rows)
+    ctx = dict(gpu=gpu or p.one("gpu"), version=ver, eboot=eb, scene_names=set(), hw=hw, mac="tested" if tested else "untested", **{"class": None})
+    out = dict(renderer="vulkan", when="-", why="", tested=tested)
+    for c in p.get("renderer"):
+        when = c[1] if len(c) > 1 else "-"
+        conds, e = parse_when(when)
+        if e: raise Err("renderer row %s: %s" % (c[0] if c else "", e))
+        if cond_holds(conds, ctx): out.update(renderer=c[0], when=when, why=c[2] if len(c) > 2 else "")
+    return out
+
+
+def metal_renderer(p, hw=None):
+    """The title's `metal_renderer` row -> None (the title has no Metal settings) or dict(level, needs, ok, note). ok: this Mac has
+    what the title needs; an unknown Mac has not."""
+    rows = p.get("metal_renderer")
+    if not rows: return None
+    c = rows[0] + [""] * 3
+    conds, e = parse_when(c[1])
+    if e: raise Err("metal_renderer row: %s" % e)
+    return dict(level=c[0], needs=c[1] or "-", ok=all(hw_cond_holds(k, v, hw) for k, v in conds), note=c[2])
 
 
 def read_preset(path):
@@ -645,11 +737,12 @@ FOLIAGE_OP = re.compile(r"nostore|[0-9]+[xyzw]=[0-9]+[xyzw]")
 
 def foliage_table_problems(path):
     """Rows of a foliage lever table (Kyty foliageLever.h grammar, tab separated): `still <scene|*> <vs> <ps|-> <offsets>
-    [<value>]` and `fast <scene|*> <vs> <ps|-> <op>[,<op>...]`. -> [(line, message)]; Kyty itself skips a bad line (counted)."""
+    [<value>]`, `fast <scene|*> <vs> <ps|-> <op>[,<op>...]` and `steps <scene|*> <vs> <ps|-> <step count offset>
+    [<wind factor offset>]`. -> [(line, message)]; Kyty itself skips a bad line (counted)."""
     out = []
     for n, c in read_rows(path):
-        if c[0] not in ("still", "fast"): out.append((n, "kind must be still or fast (got %r)" % c[0])); continue
-        if len(c) < 5 or len(c) > (6 if c[0] == "still" else 5): out.append((n, "%s row has %d columns" % (c[0], len(c)))); continue
+        if c[0] not in ("still", "fast", "steps"): out.append((n, "kind must be still, fast or steps (got %r)" % c[0])); continue
+        if len(c) < 5 or len(c) > (5 if c[0] == "fast" else 6): out.append((n, "%s row has %d columns" % (c[0], len(c)))); continue
         if not (c[1] == "*" or re.fullmatch(r"[A-Za-z0-9_]+", c[1])): out.append((n, "bad scene %r" % c[1]))
         if not FOLIAGE_HEX.fullmatch(c[2]): out.append((n, "vertex program must be 16 lowercase hex"))
         if not (c[3] == "-" or FOLIAGE_HEX.fullmatch(c[3])): out.append((n, "pixel program must be - or 16 lowercase hex"))
@@ -657,16 +750,25 @@ def foliage_table_problems(path):
             offs = c[4].split(",")
             if not (1 <= len(offs) <= 4) or not all(o.isdigit() and int(o) % 4 == 0 for o in offs):
                 out.append((n, "still offsets: 1 to 4 dword-aligned byte offsets"))
+        elif c[0] == "steps":
+            if not all(o.isdigit() and int(o) % 4 == 0 for o in c[4:]) or len(set(c[4:])) != len(c[4:]) or c[5:] == ["0"]:
+                out.append((n, "steps offsets: one dword-aligned byte offset, or two different ones"))
         elif not all(FOLIAGE_OP.fullmatch(o) for o in c[4].split(",")):
             out.append((n, "fast ops: nostore or <param><comp>=<param><comp>"))
     return out
 
 
-def compose_env(p, gpu=None, scene=None, build=None, cls=None, hw=None):
+def compose_env(p, gpu=None, scene=None, build=None, cls=None, hw=None, renderer=None, runtime=None):
     """-> list of (KEY, VALUE, layer) in final order (one per key). Raises Err(code 78) on a forbidden word.
-    hw: hardware dict (scripts/nps5lib/hw.py) or None; without it no hardware condition holds."""
+    hw: hardware dict (scripts/nps5lib/hw.py) or None; without it no hardware condition holds.
+    renderer: metal or vulkan (default): which of the rows with a renderer= condition hold.
+    runtime: kyty (default) or keel (keel/main): which of the rows with a runtime= condition hold; rows without one are not affected."""
     gpu = gpu or p.one("gpu")
     if gpu not in ("kyty", "anyps5"): raise Err("gpu must be kyty or anyps5")
+    renderer = renderer or "vulkan"
+    if renderer not in RENDERERS: raise Err("renderer must be metal or vulkan")
+    runtime = runtime or "kyty"
+    if runtime not in RUNTIMES: raise Err("runtime must be kyty or keel")
     ver, eb = resolve_build(p, build)
     names = set()
     if scene:
@@ -674,7 +776,8 @@ def compose_env(p, gpu=None, scene=None, build=None, cls=None, hw=None):
         if row is None: raise Err("scene %s is not defined in %s/scenes.tsv" % (scene, p.id))
         names = {scene, row[0], scene.split(":")[0] + ":*"} if ":" in scene else {scene}
         names.add(next((r[0] for r in srows if scene_lookup([r], scene)), scene))
-    ctx = dict(gpu=gpu, version=ver, eboot=eb, scene_names=names, hw=hw, **{"class": cls})
+    ctx = dict(gpu=gpu, version=ver, eboot=eb, scene_names=names, hw=hw, renderer=renderer, runtime=runtime,
+               mac="tested" if mac_tested(p.id, hw) else "untested", **{"class": cls})
     out = {}; order = []
     def put(k, v, layer):
         if k not in out: order.append(k)
@@ -744,7 +847,7 @@ def cmd_list(environ=None):
 
 def cmd_check(ids, environ=None):
     schema = load_schema(); allp = find_all(environ); bad = 0
-    hwerrs = check_hw_defaults()
+    hwerrs = check_hw_defaults() + check_metal_macs()
     for e in hwerrs: print(e)
     bad += bool(hwerrs)
     if not ids: ids = sorted(allp)
@@ -771,7 +874,7 @@ def main(argv, environ=None):
         while i < len(rest):
             a = rest[i]
             if a in ("--env", "--explain"): opts[a] = True
-            elif a in ("--gpu", "--scene", "--build", "--class", "--hw"):
+            elif a in ("--gpu", "--scene", "--build", "--class", "--hw", "--renderer", "--runtime"):
                 if i + 1 >= len(rest): raise Err("%s needs a value" % a)
                 opts[a] = rest[i + 1]; i += 1
             elif a.startswith("--"): raise Err("unknown option %s" % a)
@@ -779,7 +882,7 @@ def main(argv, environ=None):
             i += 1
         if "--env" in opts:
             for k, v, layer in compose_env(p, opts.get("--gpu"), opts.get("--scene"), opts.get("--build"), opts.get("--class"),
-                                           resolve_hw(opts.get("--hw"), environ)):
+                                           resolve_hw(opts.get("--hw"), environ), opts.get("--renderer"), opts.get("--runtime")):
                 print("%s=%s%s" % (k, v, "\t# " + layer if "--explain" in opts else ""))
             return 0
         if "--scene" in opts:

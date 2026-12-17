@@ -1,0 +1,503 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: computerguy526 <355510486+computerguy526@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 02:58:06 +0000
+Subject: [PATCH] kosmickrisp: opt-in KK_KEEP_INF=1, arithmetic on an infinite
+ constant stays right
+
+A shader that does not preserve Inf and NaN is printed under fast math, where
+an operation on an infinity has no defined result. Guest pixel shaders write
+sign(x) as copysign(saturate(INFINITY * |x|), x), for the handedness of a
+normal map's frame; fast math gave about 1e-37 instead of 1, so one axis of
+the normal map was gone.
+
+With KK_KEEP_INF=1 the float operations that take an infinite constant, or a
+value worked out from one, count as Inf and NaN preserving (msl_nir_keep_inf)
+and print as math_mode(relaxed). The rest of the shader stays fast. Fragment
+and compute shaders only, so no position changes.
+
+Captured inputs of 190 pixel shaders against the same shaders in exact maths
+(M6): 117 differ without the word, 18 with it, none gets worse. Cost: 0.2 %
+of the GPU time of the changed shaders (median; 2.2 % weighted by draws),
+exact maths everywhere costs 7.2 %.
+
+New KK_MSL_OPT_KEEP_INF, off by default. The bit is part of msl_opt, hence of
+pipelineCacheUUID: a driver cache with the other text is not reused.
+
+Test: kk_keep_inf_test (GPU-free).
+
+Generated-by: LLM
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/kosmickrisp/compiler/meson.build          |   9 +
+ src/kosmickrisp/compiler/msl_nir_keep_inf.c   | 160 +++++++++++++++
+ src/kosmickrisp/compiler/msl_private.h        |   2 +
+ src/kosmickrisp/compiler/nir_to_msl.c         |   7 +
+ src/kosmickrisp/compiler/nir_to_msl.h         |   6 +
+ .../compiler/tests/keep_inf_test.c            | 190 ++++++++++++++++++
+ src/kosmickrisp/vulkan/kk_physical_device.c   |   6 +
+ 7 files changed, 380 insertions(+)
+ create mode 100644 src/kosmickrisp/compiler/msl_nir_keep_inf.c
+ create mode 100644 src/kosmickrisp/compiler/tests/keep_inf_test.c
+
+diff --git a/src/kosmickrisp/compiler/meson.build b/src/kosmickrisp/compiler/meson.build
+index 80d8a917..547966eb 100644
+--- a/src/kosmickrisp/compiler/meson.build
++++ b/src/kosmickrisp/compiler/meson.build
+@@ -8,6 +8,7 @@ libmsl_compiler_files = files(
+     'msl_type_inference.c',
+     'msl_iomap.c',
+     'msl_nir_gather_common.c',
++    'msl_nir_keep_inf.c',
+     'msl_nir_lower_common.c',
+     'msl_nir_lower_input_attachments.c',
+     'msl_nir_lower_mesh.c',
+@@ -71,7 +72,15 @@ kk_fast_trig_test = executable(
+   dependencies : [idep_nir, idep_mesautil, idep_vulkan_util, idep_msl_to_nir],
+   build_by_default : false,
+ )
++kk_keep_inf_test = executable(
++  'kk_keep_inf_test',
++  files('tests/keep_inf_test.c'),
++  include_directories : [inc_include, inc_src],
++  dependencies : [idep_nir, idep_mesautil, idep_vulkan_util, idep_msl_to_nir],
++  build_by_default : false,
++)
+ if with_tests
++  test('kk_keep_inf_test', kk_keep_inf_test, suite : ['kosmickrisp'])
+   test('kk_fast_trig_test', kk_fast_trig_test, suite : ['kosmickrisp'])
+   test('kk_nan_const_test', kk_nan_const_test, suite : ['kosmickrisp'])
+   test('kk_loopcap_nir_test', kk_loopcap_nir_test, suite : ['kosmickrisp'])
+diff --git a/src/kosmickrisp/compiler/msl_nir_keep_inf.c b/src/kosmickrisp/compiler/msl_nir_keep_inf.c
+new file mode 100644
+index 00000000..8e9599f8
+--- /dev/null
++++ b/src/kosmickrisp/compiler/msl_nir_keep_inf.c
+@@ -0,0 +1,160 @@
++/*
++ * SPDX-License-Identifier: MIT
++ */
++#include "msl_private.h"
++#include "nir.h"
++
++/* nps5 kkgap, KK_MSL_OPT_KEEP_INF: arithmetic on an infinite constant.
++ *
++ * A shader that does not preserve Inf and NaN is printed under Metal's fast
++ * math, where an operation that takes or gives an infinity has no defined
++ * result. Guest code multiplies by infinity on purpose:
++ *
++ *    sign(x) = copysign(saturate(INFINITY * |x|), x)
++ *
++ * and fast math gives about 1e-37 there instead of 1. This pass marks every
++ * float operation that takes an infinite constant, or a value worked out from
++ * one, as Inf and NaN preserving; it prints as math_mode(relaxed) then. The
++ * rest of the shader stays fast.
++ *
++ * Only constants: an infinity that comes up at run time (a division by zero)
++ * is not looked for. Only fragment and compute shaders. */
++
++static bool
++const_has_inf(const nir_load_const_instr *load)
++{
++   for (unsigned i = 0; i < load->def.num_components; i++) {
++      switch (load->def.bit_size) {
++      case 16:
++         if ((load->value[i].u16 & 0x7fffu) == 0x7c00u)
++            return true;
++         break;
++      case 32:
++         if ((load->value[i].u32 & 0x7fffffffu) == 0x7f800000u)
++            return true;
++         break;
++      default:
++         break;
++      }
++   }
++   return false;
++}
++
++/* Operations whose result can be infinite when an operand is. The others
++ * (saturate, min, max, compares, conversions to integer) end the search. */
++static bool
++op_passes_inf(nir_op op)
++{
++   switch (op) {
++   case nir_op_mov:
++   case nir_op_vec2:
++   case nir_op_vec3:
++   case nir_op_vec4:
++   case nir_op_bcsel:
++   case nir_op_fneg:
++   case nir_op_fabs:
++   case nir_op_fadd:
++   case nir_op_fsub:
++   case nir_op_fmul:
++   case nir_op_fdiv:
++   case nir_op_ffma:
++   case nir_op_flrp:
++   case nir_op_fdot2:
++   case nir_op_fdot3:
++   case nir_op_fdot4:
++   case nir_op_fsqrt:
++   case nir_op_fexp2:
++   case nir_op_flog2:
++      return true;
++   default:
++      return false;
++   }
++}
++
++static bool
++op_is_float(nir_op op)
++{
++   const nir_op_info *info = &nir_op_infos[op];
++   if (nir_alu_type_get_base_type(info->output_type) == nir_type_float)
++      return true;
++   for (unsigned i = 0; i < info->num_inputs; i++)
++      if (nir_alu_type_get_base_type(info->input_types[i]) == nir_type_float)
++         return true;
++   return false;
++}
++
++static bool
++keep_inf_impl(nir_function_impl *impl)
++{
++   nir_index_ssa_defs(impl);
++   BITSET_WORD *inf =
++      calloc(BITSET_WORDS(impl->ssa_alloc), sizeof(BITSET_WORD));
++   if (!inf)
++      return nir_no_progress(impl);
++
++   bool progress = false, again;
++   do {
++      again = false;
++      nir_foreach_block(block, impl) {
++         nir_foreach_instr(instr, block) {
++            nir_def *def = NULL;
++            bool hit = false;
++            switch (instr->type) {
++            case nir_instr_type_load_const: {
++               nir_load_const_instr *load = nir_instr_as_load_const(instr);
++               def = &load->def;
++               hit = const_has_inf(load);
++               break;
++            }
++            case nir_instr_type_phi: {
++               nir_phi_instr *phi = nir_instr_as_phi(instr);
++               def = &phi->def;
++               nir_foreach_phi_src(src, phi)
++                  hit |= BITSET_TEST(inf, src->src.ssa->index);
++               break;
++            }
++            case nir_instr_type_alu: {
++               nir_alu_instr *alu = nir_instr_as_alu(instr);
++               bool takes = false;
++               for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++)
++                  takes |= BITSET_TEST(inf, alu->src[i].src.ssa->index);
++               if (takes && op_is_float(alu->op)) {
++                  const unsigned keep = nir_op_valid_fp_math_ctrl(
++                     alu->op, nir_fp_preserve_inf | nir_fp_preserve_nan);
++                  if ((alu->fp_math_ctrl & keep) != keep) {
++                     alu->fp_math_ctrl |= keep;
++                     progress = true;
++                  }
++               }
++               def = &alu->def;
++               hit = takes && op_passes_inf(alu->op);
++               break;
++            }
++            default:
++               break;
++            }
++            if (hit && !BITSET_TEST(inf, def->index)) {
++               BITSET_SET(inf, def->index);
++               again = true;
++            }
++         }
++      }
++   } while (again);
++
++   free(inf);
++   return nir_progress(progress, impl, nir_metadata_all);
++}
++
++bool
++msl_nir_keep_inf(nir_shader *nir)
++{
++   /* Positions stay as they are: two pipelines must give the same one. */
++   if (nir->info.stage != MESA_SHADER_FRAGMENT &&
++       nir->info.stage != MESA_SHADER_COMPUTE)
++      return false;
++
++   bool progress = false;
++   nir_foreach_function_impl(impl, nir)
++      progress |= keep_inf_impl(impl);
++   return progress;
++}
+diff --git a/src/kosmickrisp/compiler/msl_private.h b/src/kosmickrisp/compiler/msl_private.h
+index e2e412a1..0740ecc8 100644
+--- a/src/kosmickrisp/compiler/msl_private.h
++++ b/src/kosmickrisp/compiler/msl_private.h
+@@ -109,3 +109,5 @@ void msl_nir_lower_subgroups(nir_shader *nir, uint32_t msl_opt);
+ bool msl_nir_lower_ray_queries(nir_shader *nir);
+ 
+ bool msl_nir_lower_algebraic_late(nir_shader *shader);
++/* nps5 kkgap: KK_MSL_OPT_KEEP_INF (msl_nir_keep_inf.c) */
++bool msl_nir_keep_inf(nir_shader *nir);
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.c b/src/kosmickrisp/compiler/nir_to_msl.c
+index 660396ba..c03a0009 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.c
++++ b/src/kosmickrisp/compiler/nir_to_msl.c
+@@ -3238,6 +3238,10 @@ msl_preprocess_nir_opt(struct nir_shader *nir, uint32_t msl_opt)
+             UINT32_MAX);
+ 
+    msl_nir_lower_subgroups(nir, msl_opt);
++
++   /* Before the first pass that may use fast math rules. */
++   if (msl_opt & KK_MSL_OPT_KEEP_INF)
++      NIR_PASS(_, nir, msl_nir_keep_inf);
+ }
+ 
+ bool
+@@ -3250,6 +3254,9 @@ bool
+ msl_optimize_nir_opt(struct nir_shader *nir, uint32_t msl_opt)
+ {
+    bool progress;
++   /* Again, for what the driver's own lowering added. */
++   if (msl_opt & KK_MSL_OPT_KEEP_INF)
++      NIR_PASS(_, nir, msl_nir_keep_inf);
+    NIR_PASS(_, nir, nir_lower_int64);
+    do {
+       progress = false;
+diff --git a/src/kosmickrisp/compiler/nir_to_msl.h b/src/kosmickrisp/compiler/nir_to_msl.h
+index 32f5e468..723511a6 100644
+--- a/src/kosmickrisp/compiler/nir_to_msl.h
++++ b/src/kosmickrisp/compiler/nir_to_msl.h
+@@ -90,6 +90,12 @@ struct vk_color_attachment_location_state;
+  * 0 instead of NaN. sin and cos only: rsqrt and the rest stay precise. Opt-in
+  * (KK_FAST_TRIG=1). */
+ #define KK_MSL_OPT_FAST_TRIG (1u << 14)
++/* nps5 kkgap: in a shader printed under fast math, the float operations that
++ * take an infinite constant (or a value worked out from one) print as
++ * math_mode(relaxed): fast math has no infinities, and the guest's
++ * sign(x) = saturate(INFINITY * |x|) came out as 1e-37. A fix, but opt-in
++ * (KK_KEEP_INF=1): it changes the text of those shaders. */
++#define KK_MSL_OPT_KEEP_INF (1u << 15)
+ /* The bits that keep the shader's results and are the default. */
+ /* nps5 loopcap: KK_LOOP_CAP = loop-condition checks per compute kernel
+  * invocation (unset = 2^18, 0 = off). See msl_loop_cap.h. */
+diff --git a/src/kosmickrisp/compiler/tests/keep_inf_test.c b/src/kosmickrisp/compiler/tests/keep_inf_test.c
+new file mode 100644
+index 00000000..4a0af3a2
+--- /dev/null
++++ b/src/kosmickrisp/compiler/tests/keep_inf_test.c
+@@ -0,0 +1,190 @@
++/*
++ * nps5 kkgap: GPU-free unit test of KK_MSL_OPT_KEEP_INF: in a shader printed
++ * under fast math, the operations on an infinite constant, and on values
++ * worked out from one, print as math_mode(relaxed); all others do not.
++ *
++ * SPDX-License-Identifier: MIT
++ */
++#include "nir.h"
++#include "nir_builder.h"
++#include "kosmickrisp/compiler/nir_to_msl.h"
++
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++static int checks, failed;
++#define CHECK(c, ...)                                                        \
++   do {                                                                      \
++      checks++;                                                              \
++      if (!(c)) {                                                            \
++         failed++;                                                           \
++         printf("FAIL line %d: %s: ", __LINE__, #c);                         \
++         printf(__VA_ARGS__);                                                \
++         printf("\n");                                                       \
++      }                                                                      \
++   } while (0)
++
++static int
++count(const char *text, const char *what)
++{
++   int n = 0;
++   for (const char *p = strstr(text, what); p; p = strstr(p + 1, what))
++      n++;
++   return n;
++}
++
++enum shape {
++   SIGN,     /* saturate(inf * |x|): the guest's sign() */
++   SIGN_NEG, /* the same with -inf */
++   SIGN_BITS,/* the same, the constant as an integer */
++   CHAIN,    /* ((inf * x) * y) + z */
++   SELECT,   /* (x < y ? inf : z) * w: the select itself has no maths */
++   MIN_INF,  /* min(x, inf) * y: only the min sees the infinity */
++   LOOP_PHI, /* an infinity that reaches a multiply through a phi */
++   FINITE,   /* saturate(2 * |x|): nothing to do */
++   MASK,     /* bits & 0x7f800000: an integer, nothing to do */
++   SHAPES
++};
++static const char *const names[] = {"sign",   "sign -inf", "sign bits",
++                                    "chain",  "select",    "min",
++                                    "phi",    "finite",    "mask"};
++
++static char *
++translate_stage(mesa_shader_stage stage, enum shape shape,
++                uint32_t fp_math_ctrl, uint32_t msl_opt)
++{
++   nir_builder b =
++      nir_builder_init_simple_shader(stage, &kk_nir_options, "keep_inf");
++   if (stage == MESA_SHADER_COMPUTE) {
++      b.shader->info.workgroup_size[0] = 1;
++      b.shader->info.workgroup_size[1] = 1;
++      b.shader->info.workgroup_size[2] = 1;
++   }
++
++   nir_def *in = nir_load_buffer_ptr_kk(&b, 1, 64, .binding = 0);
++   nir_def *out = nir_load_buffer_ptr_kk(&b, 1, 64, .binding = 1);
++   nir_def *v[4];
++   for (unsigned i = 0; i < 4; i++)
++      v[i] = nir_load_global(&b, 1, 32, nir_iadd_imm(&b, in, i * 4),
++                             .align_mul = 4);
++   nir_def *x = v[0], *y = v[1], *z = v[2], *w = v[3], *r = NULL;
++   nir_def *inf = nir_imm_float(&b, INFINITY);
++   b.fp_math_ctrl = fp_math_ctrl;
++   switch (shape) {
++   case SIGN:
++      r = nir_fsat(&b, nir_fmul(&b, inf, nir_fabs(&b, x)));
++      break;
++   case SIGN_NEG:
++      r = nir_fsat(&b, nir_fmul(&b, nir_imm_float(&b, -INFINITY), x));
++      break;
++   case SIGN_BITS:
++      r = nir_fsat(&b, nir_fmul(&b, nir_imm_int(&b, 0x7f800000), x));
++      break;
++   case CHAIN:
++      r = nir_fadd(&b, nir_fmul(&b, nir_fmul(&b, inf, x), y), z);
++      break;
++   case SELECT:
++      r = nir_fmul(&b, nir_bcsel(&b, nir_ult(&b, x, y), inf, z), w);
++      break;
++   case MIN_INF:
++      r = nir_fmul(&b, nir_fmin(&b, x, inf), y);
++      break;
++   case LOOP_PHI: {
++      nir_push_if(&b, nir_ult(&b, x, y));
++      nir_def *one = nir_load_global(&b, 1, 32, nir_iadd_imm(&b, in, 64),
++                                     .align_mul = 4);
++      nir_push_else(&b, NULL);
++      nir_store_global(&b, w, nir_iadd_imm(&b, out, 64), .align_mul = 4,
++                       .write_mask = 1);
++      nir_pop_if(&b, NULL);
++      r = nir_fmul(&b, nir_if_phi(&b, one, inf), z);
++      break;
++   }
++   case FINITE:
++      r = nir_fsat(&b, nir_fmul(&b, nir_imm_float(&b, 2.0f), nir_fabs(&b, x)));
++      break;
++   case MASK:
++      r = nir_iand(&b, nir_fmul(&b, x, y), nir_imm_int(&b, 0x7f800000));
++      break;
++   default:
++      break;
++   }
++   b.fp_math_ctrl = nir_fp_fast_math;
++   nir_store_global(&b, r, out, .align_mul = 4, .write_mask = 1);
++
++   nir_validate_shader(b.shader, "keep_inf");
++   nir_shader_gather_info(b.shader, nir_shader_get_entrypoint(b.shader));
++   msl_optimize_nir_opt(b.shader, msl_opt);
++   struct nir_to_msl_options opt = {
++      .mem_ctx = NULL,
++      .disabled_workarounds = BITFIELD64_BIT(19),
++      .msl_opt = msl_opt,
++   };
++   char *msl = nir_to_msl(b.shader, &opt);
++   if (getenv("KEEP_INF_SHOW"))
++      printf("---- %s fp %x opt %x ----\n%s\n", names[shape], fp_math_ctrl,
++             msl_opt, msl);
++   ralloc_free(b.shader);
++   return msl;
++}
++
++static char *
++translate(enum shape shape, uint32_t fp_math_ctrl, uint32_t msl_opt)
++{
++   return translate_stage(MESA_SHADER_COMPUTE, shape, fp_math_ctrl, msl_opt);
++}
++
++int
++main(void)
++{
++   glsl_type_singleton_init_or_ref();
++   const uint32_t off = KK_MSL_OPT_DEFAULT;
++   const uint32_t on = KK_MSL_OPT_DEFAULT | KK_MSL_OPT_KEEP_INF;
++   /* Statements under math_mode(relaxed) with the option, fast math shader.
++    * saturate, min and max print as relaxed always (the SPIR-V front end gives
++    * their NaN rules to them); here they come from the builder, so do not. */
++   static const int relaxed[SHAPES] = {
++      [SIGN] = 2,   [SIGN_NEG] = 2, [SIGN_BITS] = 2, [CHAIN] = 3, [SELECT] = 1,
++      [MIN_INF] = 1, [LOOP_PHI] = 1, [FINITE] = 0,   [MASK] = 0,
++   };
++
++   CHECK(!(KK_MSL_OPT_DEFAULT & KK_MSL_OPT_KEEP_INF), "off by default");
++   for (int s = 0; s < SHAPES; s++) {
++      char *a = translate(s, nir_fp_fast_math, off);
++      char *b = translate(s, nir_fp_fast_math, on);
++      const int ra = count(a, "math_mode(relaxed)");
++      const int rb = count(b, "math_mode(relaxed)");
++      CHECK(ra == 0, "%s: off has %d relaxed", names[s], ra);
++      CHECK(rb == relaxed[s], "%s: %d relaxed, want %d", names[s], rb,
++            relaxed[s]);
++      if (!relaxed[s])
++         CHECK(!strcmp(a, b), "%s: the text changed", names[s]);
++      ralloc_free(a);
++      ralloc_free(b);
++
++      /* A shader that keeps Inf and NaN anyway: no change. */
++      const uint32_t keep = nir_fp_preserve_inf | nir_fp_preserve_nan |
++                            nir_fp_preserve_signed_zero;
++      a = translate(s, keep, off);
++      b = translate(s, keep, on);
++      CHECK(!strcmp(a, b), "%s: exact text changed", names[s]);
++      ralloc_free(a);
++      ralloc_free(b);
++   }
++
++   /* A vertex shader keeps its text (positions must not change). */
++   char *va =
++      translate_stage(MESA_SHADER_VERTEX, CHAIN, nir_fp_fast_math, off);
++   char *vb =
++      translate_stage(MESA_SHADER_VERTEX, CHAIN, nir_fp_fast_math, on);
++   CHECK(!strcmp(va, vb), "vertex");
++   CHECK(strstr(va, "INFINITY"), "vertex: no infinity in the test shader");
++   ralloc_free(va);
++   ralloc_free(vb);
++
++   glsl_type_singleton_decref();
++   printf("keep_inf_test: %d checks, %d failed\n", checks, failed);
++   return failed ? 1 : 0;
++}
+diff --git a/src/kosmickrisp/vulkan/kk_physical_device.c b/src/kosmickrisp/vulkan/kk_physical_device.c
+index a25cc501..3b6e2d2a 100644
+--- a/src/kosmickrisp/vulkan/kk_physical_device.c
++++ b/src/kosmickrisp/vulkan/kk_physical_device.c
+@@ -1296,6 +1296,12 @@ kk_parse_environment_options(struct kk_physical_device *pdev)
+    else
+       settings->msl_opt &= ~KK_MSL_OPT_FAST_TRIG;
+ 
++   /* nps5 kkgap: KK_KEEP_INF=0/1 forces KK_MSL_OPT_KEEP_INF off/on. */
++   if (debug_get_bool_option("KK_KEEP_INF", (settings->msl_opt & KK_MSL_OPT_KEEP_INF) != 0))
++      settings->msl_opt |= KK_MSL_OPT_KEEP_INF;
++   else
++      settings->msl_opt &= ~KK_MSL_OPT_KEEP_INF;
++
+    /* nps5 memtrk: opt-in, see KK_MSL_OPT_VOLATILE_COHERENT. */
+    if (debug_get_bool_option("NPS5_KK_KEEP_COHERENT", false))
+       settings->msl_opt |= KK_MSL_OPT_VOLATILE_COHERENT;
+-- 
+2.56.0
+

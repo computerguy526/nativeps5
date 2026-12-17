@@ -115,20 +115,32 @@ class AstroEUProfile(unittest.TestCase):
         self.assertEqual(e["ASTROHYBRID_CACHE_TITLE_ID"], EU)
 
     # rows measured on 01.019 only (box 3); 01.007 keeps its own set
-    EU_ONLY_ENV = {("MallocLargeCache=0", "gpu=kyty,ram<=16"),
+    EU_ONLY_ENV = {("KEEL_CP_WAKE_PARITY=1", "gpu=kyty,runtime=keel"),
+                   # v2.0 (12-15): the Keel command processor words, A/B-ed on 01.019 only (tests/test_keelcp_default.py)
+                   ("KEEL_CP=1", "gpu=kyty,runtime=keel"), ("KEEL_CP_DRAW_STAGE=1", "gpu=kyty,runtime=keel"),
+                   ("KEEL_CP_FLUSH_ASK=1", "gpu=kyty,runtime=keel"), ("KEEL_CP_SLICE_DRAIN=1", "gpu=kyty,runtime=keel"),
+                   ("KEEL_CP_WAIT_NOW=1", "gpu=kyty,runtime=keel"),
+                   # 12-15: event-driven pad publish (USER DualSense playtests of 01.019, b1 A/B); the 01.007 profile has no pad test yet
+                   ("KEEL_PAD=1", "gpu=kyty,runtime=keel"),
+                   # 12-14: per-level GI (9844f9c), measured on 01.019 levels only (this row broke the parity test since that commit)
+                   ("NPS5_PATCH_LEVELS=gi_probes:*=1,underwater_aerial_garden=0,spring_punch_sky_aztec=0,booster_construction=0,enemy_gorilla=0,hero_ape_escape=0,path_maker_mana_tree=0,mana_tree=0,enemy_snake=0", "-"),
+                   ("MallocLargeCache=0", "gpu=kyty,ram<=16"),
                    ("NPS5_PHYS_DTCLAMP_OBJ=all,a4502f90,a4502150,a454d6f0,a454cb30,a451d4c0,a109bb60", "-"),
                    # v1.4.9 defaults measured on 01.019 only (bring-up changes stay config-gated): the foliage lever start state
                    # (its table lists 01.019 programs), the gi_probes patch point and its live key (01.019 recomp table), shmem16
                    ("KYTY_FOLIAGE_START=still=0,fast=1", "gpu=kyty"), ("NPS5_ASTRO_GI_PROBES_OFF=1", "-"),
                    ("NPS5_PATCH_LIVE_KEY=gi_probes", "gpu=kyty"), ("NPS5_PATCH_LIVE_LABEL=GI", "gpu=kyty"),
                    ("NPS5_PATCH_LIVE_INVERT=1", "gpu=kyty"), ("KYTY_DRIVER_CACHE_PERSIST_MAP=1", "gpu=kyty"),
-                   ("KK_SPIRV_COMPRESS=2", "gpu=kyty")}
+                   ("KK_SPIRV_COMPRESS=2", "gpu=kyty"),
+                   # v2rc3 (syncfix 12-13): the guest thread-priority map + targeted kernel semaphore wakes, measured on 01.019 only
+                   ("NPS5_THREAD_PRIO=1", "-"), ("NPS5_SEMA_WAKE=1", "-")}
     # each build's own object dt clamp selection (v1.4.8: 01.007 gets its recomp profile words on the nps5 run path too)
     JP_ONLY_ENV = {("NPS5_PHYS_DTCLAMP_OBJ=all", "-")}
 
     def test_generic_env_rows_carried_over(self):
         def rows(tid):
-            return {(r[0], r[1] if len(r) > 1 else "-") for r in prof(tid).get("env") if JP not in r[0] and EU not in r[0]}
+            # (the Metal renderer's words are for 01.019 only: 01.007 has no settings for it, docs/renderers.md)
+            return {(r[0], r[1] if len(r) > 1 else "-") for r in prof(tid).get("env") if JP not in r[0] and EU not in r[0] and "renderer=metal" not in (r + ["", ""])[1]}
         self.assertEqual(rows(JP) - self.JP_ONLY_ENV, rows(EU) - self.EU_ONLY_ENV)
 
     def test_malloc_large_cache_off_on_kyty_only(self):

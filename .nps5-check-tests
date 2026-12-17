@@ -16,6 +16,9 @@ python3 -I -m py_compile scripts/nps5lib/profdrift.py tests/test_profdrift.py
 python3 -I tests/test_profdrift.py
 python3 -I scripts/nps5lib/profdrift.py check --all   # promotion register vs the composed profiles: landed rows missing = FAIL, pending = WARN (the release gate runs --release)
 python3 -I tests/test_run.py
+python3 -I -m py_compile scripts/nps5lib/renderer.py tests/test_renderer.py
+python3 -I tests/test_build_metal.py   # scripts/build.sh: the Metal renderer's library beside the Vulkan one, and a Vulkan build whatever happens to it (stub tools)
+python3 -I tests/test_renderer.py     # which renderer a title starts with, the fallback after a stop, nps5 run --renderer (made-up profiles, exit codes and reports)
 python3 -I -m py_compile scripts/nps5lib/addcont.py tests/test_addcont.py
 python3 -I tests/test_addcont.py   # add-on packages beside the game -> the nps5addcont/1 manifest of nps5 build (synthetic packages)
 python3 -I tests/test_hw.py
@@ -68,3 +71,30 @@ python3 -I tests/test_buildid.py      # one build ID for SELF / fake-signed SELF
 python3 -I -m py_compile tools/pack_standalone_app.py tests/test_pack_standalone_app.py
 python3 -I tests/test_pack_standalone_app.py   # nps5 build packer: env rewrite, absolute-path check, bundle check, no dump moves
 python3 -I tests/test_usersettings.py # usersettings rows: game settings file, absent keys only, opt-out, shipped SAROS row
+scripts/keel_cfg_check.sh
+python3 -I tests/test_keel_cfg_words.py   # Keel word table generator (synthetic)
+python3 -I tests/test_keel_cfg_check.py
+python3 -I tests/test_gamesrc.py   # nps5 gamesrc: any dump form (folder / pkg / directory / links), parts, identity, version stop per artefact kind (fake helper)
+python3 -I tests/test_buildverify.py   # nps5 verify-app + app seal + nps5 run start checks: identity (two builds of one version), integrity, patch signatures, coverage, rows, tier-1 (synthetic apps)
+# rc-review 12-15: tests that existed but were never run by check.sh --tests
+python3 -I tests/test_astro_metal_words.py
+python3 -I tests/test_build_keel.py
+python3 -I tests/test_cachezip.py
+python3 -I tests/test_components_lock.py
+python3 -I tests/test_cronos_list.py
+python3 -I tests/test_cronos_metal_rows.py
+python3 -I tests/test_cronos_profile.py
+python3 -I tests/test_dlclabels.py
+python3 -I tests/test_gamepack.py
+python3 -I tests/test_identity_allow.py
+python3 -I tests/test_keel_gate.py
+python3 -I tests/test_keel_rehearse.py
+python3 -I tests/test_keelcp_default.py
+python3 -I tests/test_keelrt.py
+python3 -I tests/test_kk_pins.py
+python3 -I tests/test_loadedcheck.py
+python3 -I tests/test_minos.py
+python3 -I tests/test_shaderseal.py
+python3 -I tests/test_syncfix_rows.py
+python3 -I tests/test_unitycode.py
+python3 -I tests/test_v2rc4_rows.py

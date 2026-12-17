@@ -26,6 +26,12 @@ blank_fail_s\t33
 SCENES = "scn\t-guest -x\tpad/pad.vpad\tmarker:m\t60\tsv\td\nsl\t-\t-\t-\t170\t-\td\n"
 
 
+# a made-up Kyty checkout that has the libraries (v2.0 has no Vulkan to fall back to: a title whose Metal library is missing is refused)
+import atexit as _atexit, tempfile as _tempfile, shutil as _shutil
+KYTY_FAKE = _tempfile.mkdtemp(prefix="kyty_fake_"); _atexit.register(_shutil.rmtree, KYTY_FAKE, True)
+os.makedirs(os.path.join(KYTY_FAKE, "build-arm64"))
+for _n in ("kyty_gpu.dylib", "kyty_gpu_psm.dylib"): open(os.path.join(KYTY_FAKE, "build-arm64", _n), "w").write("x")
+
 class T(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
@@ -36,7 +42,7 @@ class T(unittest.TestCase):
         os.makedirs(os.path.join(self.d, "titles"))
         self.env = dict(NPS5_GAMES_DIR=os.path.join(self.d, "games"), NPS5_SCRATCH=os.path.join(self.d, "s"), NPS5_PUBLIC_DIR=self.d,
                         NPS5_SELF_MEM_LIMIT_MB="18944", NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64",
-                        NPS5_KYTY_DIR="/kyty", NPS5_BREW_PREFIX="/brew")
+                        NPS5_KYTY_DIR=KYTY_FAKE, NPS5_BREW_PREFIX="/brew")
 
     def titles(self, text):
         open(os.path.join(self.d, "titles", "PPSA00001.env"), "w").write(text)
@@ -228,10 +234,10 @@ class T(unittest.TestCase):
         self.titles("RM=1\n"); self.refused([], 2)
 
     def test_arm_pieces(self):
-        p = self.plan(["--arm", "b:libs=/L,kk=/K,kyty=/Y,bin=/B/native,workdir=/W,save=s1,X=1"])
+        self.assertIn("not in this build", self.refused(["--arm", "b:kyty=/Y"], 2))     # a Vulkan library: no Vulkan renderer
+        p = self.plan(["--arm", "b:libs=/L,kk=/K,bin=/B/native,workdir=/W,save=s1,X=1"])
         self.assertEqual(p.env["DYLD_LIBRARY_PATH"], "/L/core/libs/libs/unpatched")
         self.assertEqual(p.env["VK_DRIVER_FILES"], "/K/install-arm64/share/vulkan/icd.d/kosmickrisp_mesa_icd.aarch64.json")
-        self.assertEqual(p.env["NPS5_KYTY_GPU_LIB"], "/Y/build-arm64/kyty_gpu.dylib")
         self.assertEqual(p.sel["path"], "/B/native"); self.assertEqual(p.workdir, "/W"); self.assertEqual(p.env["HOME"], "/W/home")
         self.assertTrue(p.env["NPS5_USERDATA_DIR"].endswith("userdata/PPSA00001/s1")); self.assertEqual(p.env["X"], "1")
 
@@ -255,6 +261,16 @@ class T(unittest.TestCase):
         m = self._kept()
         p = self.plan([]); self.assertEqual(p.env["NPS5_ADDCONT_MANIFEST"], m)
         self.assertEqual(self.plan(["--bin", "/y/native"]).env["NPS5_ADDCONT_MANIFEST"], m)
+
+    def test_addcont_manifest_found_with_bin_dir_elsewhere(self):
+        # v152review finding 5: `nps5 build` keeps the copy in <scratch>/build/<id>; a titles BIN_DIR elsewhere must not hide it
+        m = self._kept()
+        os.makedirs(os.path.join(self.d, "src")); open(os.path.join(self.d, "src", "native_lin1"), "w").write("x")
+        self.titles('BIN_DIR=%s/src\n' % self.d)
+        p = self.plan([]); self.assertEqual(p.env.get("NPS5_ADDCONT_MANIFEST"), m)
+        self.assertEqual(len([w for w in p.warnings if w.startswith("add-ons:")]), 1)          # and the run says so
+        own = os.path.join(self.d, "src", "addcont.tsv"); open(own, "w").write("# nps5addcont/1\n")
+        self.assertEqual(self.plan([]).env.get("NPS5_ADDCONT_MANIFEST"), own)                  # the folder's own manifest still wins
 
     def test_addcont_caller_value_and_no_dlc(self):
         m = self._kept()
@@ -353,6 +369,23 @@ class T(unittest.TestCase):
         q = self.plan([]); self.assertFalse(q.play); self.assertEqual(q.env["NPS5_AUDIO_NULL"], "1")
         self.assertIsNone(run.watch_run(p, type("P", (), {"poll": lambda s: None, "pid": 1})(), "/dev/null", {}))
 
+    def test_watch_survives_forbidden_ps(self):
+        """ps is setuid: under a sandbox (or a locked-down Mac) running it raises PermissionError. The watcher's CPU-time and
+        lsof probes then report 'unknown' instead of killing the first-start prepare ([Errno 1] Operation not permitted: 'ps')."""
+        import types
+        from unittest import mock
+        seen = {}
+        def follow(pr, judge, src, lsof=None, log=None):
+            seen["cpu"], seen["lsof"] = pr.cpu_seconds(), lsof()
+            return ("DONE", "x")
+        fake = types.SimpleNamespace(Sources=lambda *a: None, dump_cap=lambda env: 0, judge_for=lambda plan: None, follow=follow)
+        plan = types.SimpleNamespace(run_dir=tempfile.mkdtemp(), env={}, renderer="", play=False)
+        pr = type("P", (), {"poll": lambda s: None, "pid": 4242})()
+        def denied(*a, **k): raise PermissionError(1, "Operation not permitted", a[0][0])
+        with mock.patch.object(run, "_watch", lambda: fake), mock.patch.object(run.subprocess, "run", denied):
+            self.assertEqual(run.watch_run(plan, pr, "/dev/null", {}), ("DONE", "x"))
+        self.assertIsNone(seen["cpu"]); self.assertEqual(seen["lsof"], "")
+
     # ---- review findings
     def test_zero_or_negative_seconds_never_reach_the_timeout_tool(self):
         self.refused(["--secs", "0"], 2); self.refused(["--secs", "-5"], 2)          # gtimeout 0 means no limit at all
@@ -433,6 +466,14 @@ class T(unittest.TestCase):
         self.refused(["--env", "APS5_PROFILE_PASSES=1", "--secs", "30"])
         self.refused(["--env", "APS5_PROFILE_PASSES=1", "--secs", "60"], env=dict(NPS5_ALLOW_GPU_PROFILE="1"))
         self.plan(["--env", "APS5_PROFILE_PASSES=1", "--secs", "30"], dict(NPS5_ALLOW_GPU_PROFILE="1"))
+
+    def test_release_refuses_the_injection_test_rigs(self):
+        rel = dict(NPS5_RELEASE="1")
+        for w in ("NPS5_STALL_INJECT=label:100", "NPS5_STALL_INJECT_OK=1", "NPS5_STALL_INJECT_MS=5", "NPS5_PSM_GUARD_INJECT=1"):
+            self.assertIn("injection words are test rigs", self.refused(["--env", w], env=rel), w)
+            self.plan(["--env", w], dict(NPS5_RELEASE="0"))                      # a checkout (tests, rundisp) may carry them
+        self.refused(["--arm", "x:NPS5_STALL_INJECT=build:0"], env=rel)         # whatever layer brings them
+        self.plan(["--env", "NPS5_SELF_MEM_LIMIT_MB=12000"], rel)               # a release is otherwise untouched
 
     # ---- arm syntax
     def test_parse_arm(self):
@@ -538,7 +579,7 @@ class CacheKinds(unittest.TestCase):
         open(os.path.join(d, "titles", "PPSA00001.env"), "w").write("APP0=%s\nBIN=/b/native\n" % os.path.join(d, "app0"))
         self.addCleanup(__import__("shutil").rmtree, d, True)
         env = dict(NPS5_GAMES_DIR=os.path.join(d, "games"), NPS5_SCRATCH=os.path.join(d, "s"), NPS5_PUBLIC_DIR=d, NPS5_SELF_MEM_LIMIT_MB="18944",
-                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR="/kyty", NPS5_BREW_PREFIX="/brew",
+                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR=KYTY_FAKE, NPS5_BREW_PREFIX="/brew",
                    NPS5_HW_CACHE_KEY="g16-25G83", NPS5_STACK_KYTY="aaaa111", NPS5_STACK_KK="bbbb222", NPS5_STACK_RECOMP="cccc333")
         return d, env
 
@@ -706,7 +747,7 @@ class CacheKinds(unittest.TestCase):
         sc = tempfile.mkdtemp(); self.addCleanup(__import__("shutil").rmtree, sc, True)
         app0 = os.path.join(sc, "app0"); os.makedirs(app0)
         env = dict(NPS5_GAMES_DIR=os.path.join(root, "games"), NPS5_PUBLIC_DIR=sc, NPS5_SCRATCH=sc, NPS5_SELF_MEM_LIMIT_MB="18944", NPS5_KK_ICD="/kk/icd.json",
-                   NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR="/kyty", NPS5_BREW_PREFIX="/brew", NPS5_HW_CACHE_KEY="g16-25G83",
+                   NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR=KYTY_FAKE, NPS5_BREW_PREFIX="/brew", NPS5_HW_CACHE_KEY="g16-25G83",
                    NPS5_STACK_KYTY="aaaa111", NPS5_STACK_KK="bbbb222", NPS5_STACK_RECOMP="cccc333", NPS5_RUN_REASON="cache plan test")
         os.makedirs(os.path.join(sc, "titles")); open(os.path.join(sc, "titles", "PPSA21564.env"), "w").write("APP0=%s\nBIN=/b/native\n" % app0)
         out = run.shader_cache_words("PPSA21564", env, app0, adopt=False)   # a dry plan: the stable dir is only named, not created
@@ -735,6 +776,19 @@ class EnvScript(unittest.TestCase):
         self.assertEqual(e["NPS5_ROOT"], "/ws root"); self.assertEqual(e["NPS5_SCRATCH"], "/ws root/scratch")     # was /scratch: expanded before the root was known
         self.assertEqual(e["NPS5_KK_WORK"], "/ws root/build/kk")                                                   # no trailing blanks from the comment
         self.assertEqual(e["NPS5_RECOMP_DIR"], "/ws root/ps5recomp")
+
+    def test_last_line_without_newline_counts(self):
+        e, _, _ = self.env_of("NPS5_A=1\nNPS5_SCRATCH=/big disk/scratch")           # TextEdit / printf leave no final newline
+        self.assertEqual(e["NPS5_A"], "1"); self.assertEqual(e["NPS5_SCRATCH"], "/big disk/scratch")
+        e, _, _ = self.env_of("NPS5_ROOT=/only root")
+        self.assertEqual(e["NPS5_ROOT"], "/only root")
+
+    def test_quoted_values_lose_one_pair_of_quotes(self):
+        e, err, _ = self.env_of('NPS5_SCRATCH="/mnt/game drive/scratch"\nNPS5_HOME=\'/a b/home\'  # c\nNPS5_Q="x\n')
+        self.assertEqual(e["NPS5_SCRATCH"], "/mnt/game drive/scratch"); self.assertNotIn("not a valid identifier", err)
+        self.assertEqual(e["NPS5_HOME"], "/a b/home")
+        e, _, _ = self.env_of('NPS5_SCRATCH="/a b/x"\r\nNPS5_A=1\r\n')          # CRLF (TextEdit)
+        self.assertEqual(e["NPS5_SCRATCH"], "/a b/x"); self.assertEqual(e["NPS5_A"], "1")
 
     def test_a_name_is_never_code(self):
         e, err, d = self.env_of("NPS5_X;touch %s/pwned=1\nFOO=1\n" % tempfile.gettempdir())
@@ -1091,7 +1145,7 @@ class ShippedGames(unittest.TestCase):
         # ue5fix2 n-n2: the shipped Cronos profile must not break a run when no cvar list was made (no exit 78); SAROS keeps requiring it
         root = os.path.abspath(os.path.join(HERE, ".."))
         env = dict(NPS5_GAMES_DIR=os.path.join(root, "games"), NPS5_PUBLIC_DIR=root, NPS5_SCRATCH=tempfile.mkdtemp(), NPS5_SELF_MEM_LIMIT_MB="18944",
-                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR="/kyty", NPS5_BREW_PREFIX="/brew", NPS5_RUN_REASON="test")
+                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR=KYTY_FAKE, NPS5_BREW_PREFIX="/brew", NPS5_RUN_REASON="test")
         tid, opts = run.parse_args(["PPSA24096", "--bin", "/x/native"])
         plan = run.compose(tid, opts, dict(env))                      # raises Refuse (78) when the list is required
         w = [x for x in plan.warnings if "NPS5_UECVAR_LIST" in x]
@@ -1107,7 +1161,7 @@ class ShippedGames(unittest.TestCase):
         ids = sorted(t for t in os.listdir(games) if os.path.isfile(os.path.join(games, t, "game.tsv")))
         self.assertTrue(ids)
         env = dict(NPS5_GAMES_DIR=games, NPS5_PUBLIC_DIR=root, NPS5_SCRATCH=tempfile.mkdtemp(), NPS5_SELF_MEM_LIMIT_MB="18944", NPS5_RUN_REASON="shipped-title compose test",
-                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR="/kyty", NPS5_BREW_PREFIX="/brew")
+                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR=KYTY_FAKE, NPS5_BREW_PREFIX="/brew")
         lst = os.path.join(env["NPS5_SCRATCH"], "cvars.list"); open(lst, "w").close()    # stands for the user's own NPS5_UECVAR_LIST
         for t in ids:
             tid, opts = run.parse_args([t, "--bin", "/x/native", "--env", "NPS5_UECVAR_LIST=" + lst])
@@ -1131,7 +1185,7 @@ class ShippedGames(unittest.TestCase):
                 "title_id\tPPSA00001\nname\tBare\nbuild\t01.001\teboot=0123456789abcdef\npackage\t01.001\ngpu\tkyty\n"
                 "canonical_lineage\tlin1\npreset\ttitles/%s\n" % f)
             env = dict(NPS5_GAMES_DIR=os.path.join(d, "games"), NPS5_PUBLIC_DIR=d, NPS5_SCRATCH=os.path.join(d, "s"), NPS5_SELF_MEM_LIMIT_MB="18944",
-                       NPS5_RUN_REASON="stock preset test", NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR="/kyty",
+                       NPS5_RUN_REASON="stock preset test", NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR=KYTY_FAKE,
                        NPS5_BREW_PREFIX="/brew")
             try:
                 plan = run.compose(*run.parse_args(["PPSA00001", "--bin", "/x/native"]), env)
@@ -1151,7 +1205,7 @@ class ShippedGames(unittest.TestCase):
         root = os.path.abspath(os.path.join(HERE, ".."))
         games = os.path.join(root, "games")
         env = dict(NPS5_GAMES_DIR=games, NPS5_PUBLIC_DIR=root, NPS5_SCRATCH=tempfile.mkdtemp(), NPS5_SELF_MEM_LIMIT_MB="18944", NPS5_RUN_REASON="shipped-title diag test",
-                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR="/kyty", NPS5_BREW_PREFIX="/brew")
+                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR=KYTY_FAKE, NPS5_BREW_PREFIX="/brew")
         lst = os.path.join(env["NPS5_SCRATCH"], "cvars.list"); open(lst, "w").close()
         for t in sorted(x for x in os.listdir(games) if os.path.isfile(os.path.join(games, x, "game.tsv"))):
             plan = run.compose(*run.parse_args([t, "--bin", "/x/native", "--env", "NPS5_UECVAR_LIST=" + lst]), dict(env))
@@ -1168,7 +1222,7 @@ class ShippedGames(unittest.TestCase):
         root = os.path.abspath(os.path.join(HERE, ".."))
         games = os.path.join(root, "games")
         env = dict(NPS5_GAMES_DIR=games, NPS5_PUBLIC_DIR=root, NPS5_SCRATCH=tempfile.mkdtemp(), NPS5_SELF_MEM_LIMIT_MB="18944", NPS5_RUN_REASON="refused-programs gate test",
-                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR="/kyty", NPS5_BREW_PREFIX="/brew")
+                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR=KYTY_FAKE, NPS5_BREW_PREFIX="/brew")
         lst = os.path.join(env["NPS5_SCRATCH"], "cvars.list"); open(lst, "w").close()
         seen = {}
         for t in sorted(x for x in os.listdir(games) if os.path.isfile(os.path.join(games, x, "game.tsv"))):
@@ -1188,7 +1242,7 @@ class ShippedGames(unittest.TestCase):
     def test_the_players_own_env_can_still_turn_the_recorder_on(self):
         root = os.path.abspath(os.path.join(HERE, ".."))
         env = dict(NPS5_GAMES_DIR=os.path.join(root, "games"), NPS5_PUBLIC_DIR=root, NPS5_SCRATCH=tempfile.mkdtemp(), NPS5_SELF_MEM_LIMIT_MB="18944",
-                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR="/kyty", NPS5_BREW_PREFIX="/brew")
+                   NPS5_KK_ICD="/kk/icd.json", NPS5_ANYPS5_BUILD="/any/build-arm64", NPS5_KYTY_DIR=KYTY_FAKE, NPS5_BREW_PREFIX="/brew")
         p = run.compose(*run.parse_args(["PPSA21564", "--bin", "/x/native", "--env", "KYTY_FLIGHTREC=1"]), env)
         self.assertEqual(p.env["KYTY_FLIGHTREC"], "1"); self.assertEqual(p.layers["KYTY_FLIGHTREC"], "--env")
         self.assertTrue(p.env["KYTY_FLIGHTREC_DIR"].endswith("/flightrec"))                     # the dumps go to the run folder when it is on

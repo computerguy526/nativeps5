@@ -17,6 +17,10 @@ Game note. No game data is here and none is accepted; you need your own dump ([C
   after a cold-cache session reached 17.8 GB at about 8.5 minutes and was stopped by the guard (exit code 86). It is never raised to
   make a scene pass. A warm-cache menu run sits at 9.1 GB.
 
+## Shader list (preliminary, v2rc4-nps5-r4)
+
+`pipelines.kyplst` holds 440 runtime shaders / 472 permutations / 121 pipelines from Kyty-format journals of the early game (code comes from your own shader library at start, `cache ... code=ue5`; the list carries keys only). A fresh Metal start resolves 440 of 440 shaders from the package; later game areas still compile live and are added by later harvests.
+
 ## Open
 
 - **The pipeline-list tool does not support Unreal shader locations.** `nps5 cache record`/the list tool store the offset of each

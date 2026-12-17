@@ -1,4 +1,4 @@
 # name, args, pad, until, secs, save, description. See games/README.md. Pad: `-`, a file in pad/, or an inline `ms:action;...` script.
-# The natural splash does not end by itself (README, Known issues): every route that must leave it uses the Cross script.
-intro	-	-	first-present	40	new	Boot and the 17 s intro clip with no input: the studio logo holds; the dim first frame is the clip's frame 0
+# The splash ends by itself after the 17.5 s clip (env NPS5_AVPLAYER_JUMP_EVENT; README, Known issues); the Cross script skips it sooner.
+intro	-	-	first-present	40	new	Boot and the 17.5 s intro clip with no input (the title menu follows at about 33 s); the dim first frame is the clip's frame 0
 play	-	pad/cross3s.vpad	first-present	170	new	Splash skipped, title menu, New Game, narration, the first level (Cyclops fight): reached at about 19,000 presents, the release smoke route

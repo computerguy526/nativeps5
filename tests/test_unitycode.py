@@ -301,14 +301,38 @@ class Walk(unittest.TestCase):
         self.assertEqual(sorted(c for _k, c in kinds), sorted(self.codes.values()))
         self.assertEqual((st['objects_class48'], st['exe_images']), (1, 1))      # the duplicate object is read once
 
+    def test_package_source_gives_the_same_code_store_as_the_folder(self):
+        """game source transparent: the code store (keyed on content hashes) is identical from a folder and from a package."""
+        class FakeClient:
+            def __init__(self, root):
+                self.root, self.names = root, []
+                for dp, _d, fn in os.walk(root):
+                    self.names += [os.path.relpath(os.path.join(dp, f), root) for f in fn]
+            def list(self):
+                return [(i, os.path.getsize(os.path.join(self.root, n)), n) for i, n in enumerate(self.names)]
+            def read(self, fid, off, n):
+                with open(os.path.join(self.root, self.names[fid]), 'rb') as f:
+                    f.seek(off)
+                    return f.read(n)
+            def close(self):
+                pass
+        a, b = os.path.join(self.tmp, 'a.codestore'), os.path.join(self.tmp, 'b.codestore')
+        codestore.build(sources.DirSource(self.tmp), a, 'PPSA00002', '01.000.000')
+        codestore.build(sources.PkgSource(FakeClient(self.tmp)), b, 'PPSA00002', '01.000.000')
+        self.assertEqual(codestore.read_codes(a), codestore.read_codes(b))
+        self.assertEqual(len(codestore.read_codes(a)), 3)
+
     def test_build_skips_the_second_pixel_form_unless_asked(self):
         p = os.path.join(self.tmp, 'out.codestore')
         r = codestore.build(sources.DirSource(self.tmp), p, 'PPSA00002', '01.000.000')
         self.assertEqual(r['codes'], 3)
         stored = set(codestore.read_codes(p).values())
         self.assertEqual(stored, {self.codes['vs'], self.codes['ps3'], self.codes['exe']})
+        self.assertEqual(codestore.stored_forms(p), 0)
         r = codestore.build(sources.DirSource(self.tmp), p, 'PPSA00002', '01.000.000', skip_second_form=False)
         self.assertEqual(r['codes'], 4)
+        self.assertEqual((r['second_forms'], codestore.stored_forms(p)), (1, codestore.FORM_SECOND_PIXEL))
+        self.assertEqual(list(codestore.read_codes(p).values())[-1], self.codes['ps4'])       # the second forms come last: the cap cuts them first
 
     def test_tree_less_file_borrows_the_bundles_tree(self):
         os.makedirs(os.path.join(self.tmp, 'x'))
@@ -332,6 +356,25 @@ class Walk(unittest.TestCase):
             self.assertEqual(list(walk.walk_programs(src, walk.Stats(), modules=('toy',)))[0][4], b'toycode')
         finally:
             del walk.MODULES['toy']
+
+    def test_a_folder_of_links_is_read_through_the_links(self):
+        # the game folder of a bring-up setup: real directories holding links to the dump's files (and a link to a directory)
+        view = tempfile.mkdtemp()
+        try:
+            os.makedirs(os.path.join(view, 'Media'))
+            for dp, _dn, fn in os.walk(os.path.join(self.tmp, 'Media')):
+                for f in fn:
+                    os.symlink(os.path.join(dp, f), os.path.join(view, 'Media', os.path.relpath(os.path.join(dp, f), os.path.join(self.tmp, 'Media')).replace(os.sep, '_')))
+            for f in os.listdir(self.tmp):
+                if os.path.isfile(os.path.join(self.tmp, f)):
+                    os.symlink(os.path.join(self.tmp, f), os.path.join(view, f))
+            os.symlink(os.path.join(self.tmp, 'Media'), os.path.join(view, 'MediaAgain'))
+            direct = sorted(c for *_x, c in walk.walk_programs(sources.DirSource(self.tmp), walk.Stats()))
+            linked = sorted(c for *_x, c in walk.walk_programs(sources.DirSource(view), walk.Stats()))
+            self.assertTrue(linked)
+            self.assertEqual(sorted(set(linked)), sorted(set(direct)))
+        finally:
+            shutil.rmtree(view)
 
     def test_garbage_files_are_counted_not_fatal(self):
         open(os.path.join(self.tmp, 'Media', 'bad.bundle'), 'wb').write(b'UnityFS\x00' + b'\x01' * 40)
@@ -388,6 +431,17 @@ class Ensure(unittest.TestCase):
         self.assertEqual(ensure.ensure(p, 'PPSA00002', '01.000.001', self.src, log=self.logs.append), 'built')     # another build: made again
         self.assertEqual(ensure.ensure(p, 'PPSA00002', '01.000.001', self.src, force=True, log=self.logs.append), 'built')
         self.assertEqual(len([l for l in self.logs if 'written' in l]), 3)
+
+    def test_forms_asked_for_remake_a_store_without_them(self):
+        p = os.path.join(self.tmp, 'm.codestore'); F = codestore.FORM_SECOND_PIXEL
+        self.assertEqual(ensure.ensure(p, 'PPSA00002', '01.000.000', self.src, log=self.logs.append), 'built')
+        n0 = len(codestore.read_codes(p))
+        self.assertFalse(ensure.store_current(p, 'PPSA00002', '01.000.000', F)); self.assertTrue(ensure.store_current(p, 'PPSA00002', '01.000.000'))
+        self.assertEqual(ensure.ensure(p, 'PPSA00002', '01.000.000', self.src, log=self.logs.append, forms=F), 'built')
+        self.assertEqual(len(codestore.read_codes(p)), n0 + 1)
+        self.assertEqual(ensure.ensure(p, 'PPSA00002', '01.000.000', self.src, log=self.logs.append, forms=F), 'kept')
+        self.assertEqual(ensure.ensure(p, 'PPSA00002', '01.000.000', self.src, log=self.logs.append), 'kept')     # more forms than asked: current
+        self.assertEqual((codestore.forms_of('all'), codestore.forms_of(''), codestore.forms_of(None), codestore.forms_of('x')), (F, 0, 0, 0))
 
     def test_copy_follows_the_master(self):
         m, d = os.path.join(self.tmp, 'm'), os.path.join(self.tmp, 'dir', 'd')

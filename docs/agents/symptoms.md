@@ -8,6 +8,7 @@ explains it. Written by hand; add a row when you add a reference entry.
 | What you see | Meaning | Go to |
 |---|---|---|
 | exit code 86, `[RED]` self memory limit | footprint passed `NPS5_SELF_MEM_LIMIT_MB`. A memory finding, not a crash; never raise the limit | [memory](../reference/memory.md) |
+| exit code 88 or 89 (Metal renderer) | 88: the GPU stopped answering; 89: Metal reported a GPU error. The next start of the title uses Vulkan | [renderers](../renderers.md) |
 | exit code 70, `GPU WATCHDOG` | a committed command buffer did not complete in time, **or** a false alarm from an old guard build (unsigned time subtraction) | [machine-safety](../reference/machine-safety.md), "The guards" |
 | exit code 72 | 32 out-of-memory command-buffer failures in 60 s; the first one dumped driver memory by owner | [machine-safety](../reference/machine-safety.md) |
 | exit code 73 | Metal allocated size above the residency guard's limit | [machine-safety](../reference/machine-safety.md) |

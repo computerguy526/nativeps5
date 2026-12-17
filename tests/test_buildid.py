@@ -348,7 +348,7 @@ class RunResolution(unittest.TestCase):
     def test_binary_not_from_this_dump_is_refused(self):
         with self.assertRaises(RUN.Refuse) as c:
             self.verify("ee" * 32, os.path.dirname(self.fself))
-        self.assertIn("another file", str(c.exception))
+        self.assertIn("another build of the game", str(c.exception))
 
     def test_two_builds_of_one_version(self):
         # a re-packaged package of the same version: its patched eboot is another build (own canon=) with the same version
@@ -362,6 +362,48 @@ class RunResolution(unittest.TestCase):
         self.assertEqual((info["build"], info["canon"]), ("01.001", ident(repack)["canon"][:16]))
         with self.assertRaises(RUN.Refuse):
             self.verify(ident(repack)["sha256"], os.path.dirname(repack))     # without its row the second build is refused
+
+    def _two_builds(self):
+        e2, ph2 = elf(seed=7)
+        repack = write(self.d, "repack2/eboot.bin", self_of(e2, ph2, "5414f5ee"))
+        rows = self.rows + [("01.001", ident(repack)["sha256"][:16], ident(repack)["canon"][:16])]
+        return repack, rows
+
+    def test_binary_of_one_build_refused_on_the_other_build_even_with_both_rows(self):
+        # buildverify 12-13 (Rayman ry-41a66d5): built for the folder build, ran for days on the re-packaged package of the same
+        # version; both builds have rows, so "the binary has a row" let it through. The dump's build must be the binary's.
+        repack, rows = self._two_builds()
+        with self.assertRaises(RUN.Refuse) as c:
+            self.verify(ident(self.retail)["sha256"], os.path.dirname(repack), rows=rows)
+        self.assertEqual(c.exception.code, 78)
+        self.assertIn("another build of the game", str(c.exception))
+        self.assertIn("row 01.001", str(c.exception))
+        with self.assertRaises(RUN.Refuse):                                     # and the other way round
+            self.verify(ident(repack)["sha256"], os.path.dirname(self.retail), rows=rows)
+
+    def test_binary_of_the_dumps_own_build_runs(self):
+        repack, rows = self._two_builds()
+        self.assertEqual(self.verify(ident(repack)["sha256"], os.path.dirname(repack), rows=rows)["build"], "01.001")
+        self.assertEqual(self.verify(ident(self.retail)["sha256"], os.path.dirname(self.retail), rows=rows)["build"], "01.001")
+
+    def test_other_form_of_the_same_build_runs(self):
+        # retail-SELF binary, fake-signed dump of the same build: canonical IDs agree
+        info = self.verify(ident(self.retail)["sha256"], os.path.dirname(self.fself))
+        self.assertEqual(info["build"], "01.001")
+        self.assertTrue(any("another form" in n for n in info["notes"]))
+
+    def test_porting_word_downgrades_the_build_refusal_to_a_warning(self):
+        repack, rows = self._two_builds()
+        self.env["NPS5_VERIFY"] = "porting"
+        info = self.verify(ident(self.retail)["sha256"], os.path.dirname(repack), rows=rows)
+        self.assertTrue(any(n.startswith("WARNING (NPS5_VERIFY=porting)") for n in info["notes"]))
+        self.env["NPS5_VERIFY"] = "portin"                                      # only the exact word
+        with self.assertRaises(RUN.Refuse):
+            self.verify(ident(self.retail)["sha256"], os.path.dirname(repack), rows=rows)
+
+    def test_no_reachable_game_eboot_is_a_note_not_a_refusal(self):
+        info = self.verify(ident(self.retail)["sha256"], os.path.join(self.d, "nowhere"))
+        self.assertTrue(any("not compared" in n for n in info["notes"]))
 
     def test_rows_without_canon_behave_as_before(self):
         rows = [("01.001", self.rows[0][1], "")]

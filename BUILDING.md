@@ -98,8 +98,13 @@ scripts/build.sh kyty                 # -> ../kyty/build-arm64/kyty_gpu.dylib (N
 ```
 
 `git submodule update --init --recursive --depth 1` (about 200 MB), then a Release build for arm64 with
-`-DKYTY_BUILD_LAUNCHER=OFF` of the one target `kyty_gpu`. It links Homebrew's shared SDL3. Run titles with the
+`-DKYTY_BUILD_LAUNCHER=OFF` of the target `kyty_gpu`. It links Homebrew's shared SDL3. Run titles with the
 preset in `titles/kyty-preset.env`: the code defaults are the slow path.
+
+The same step then builds the Metal renderer's library, `../kyty/build-arm64/kyty_gpu_psm.dylib`
+([docs/renderers.md](docs/renderers.md)). Where that does not build, the step still succeeds, its last line starts with
+`build: NO METAL RENDERER` and says why, and every title runs with Vulkan. `NPS5_BUILD_METAL=0` leaves it out;
+`scripts/build.sh metal` builds only it and fails when it cannot.
 
 ## 5. AnyPS5 host libraries
 

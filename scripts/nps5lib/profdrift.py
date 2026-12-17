@@ -11,7 +11,8 @@ The register is games/<id>/promotions.tsv (public: words, values, verdicts, evid
     verdict  KEEP | NEUTRAL | LOSS
     status   pending | landed <commit> | rejected | optin (decided to stay opt-in: not a profile word)
     note     may name the hardware the row was decided for, `hw=<class>` (e.g. hw=m4-16g): the row is checked against the profile
-             composed for that Mac (a word gated by a profile condition such as ram<=16), else against this Mac's.
+             composed for that Mac (a word gated by a profile condition such as ram<=16), else against this Mac's. `renderer=metal` in
+             the note: a word of the Metal renderer (docs/renderers.md), checked against the profile composed for it.
     word     an environment word, or NAME[item]=value for one `item=value` element of a comma list word, e.g.
              NPS5_UECVAR_SET[r.Nanite.PrimShaderRasterization]=0 . A word starting with `?` is not resolved yet (owner fills it in).
 
@@ -42,7 +43,7 @@ RUN_ONLY = [r"NPS5_WINDOW.*", r"NPS5_RUN_.*", r"NPS5_TITLE_RUN", r"NPS5_TITLE_PR
             r".*_DIR", r".*_PATH", r".*_DIRS", r"KYTY_DUMP.*", r"APS5_DUMP.*", r"NPS5_NO_EARLY_STOP", r"NPS5_WATCH", r"NPS5_SCRATCH.*",
             r"VK_DRIVER_FILES", r"DYLD_.*", r"PATH", r"HOME", r"TMPDIR", r"USER", r"NPS5_USERDATA_DIR", r"KYTY_PROGRESS_TITLE_LOG",
             r"KYTY_PIPELINE_STATS", r"KYTY_AUDIO_MASTER_VOLUME", r"NPS5_AUDIO.*", r"NPS5_MUTE.*", r"NPS5_HAPTICS", r"NPS5_TITLE_ID",
-            r"NPS5_TITLE_RESOLUTION", r"K4.*", r"RUN_.*", r"VPAD", r"NPS5_VPAD.*", r"ASTRO_ARGS"]
+            r"NPS5_RENDERER", r"NPS5_EXIT_REASON", r"NPS5_VERSION", r"NPS5_WINDOW_TITLE_NAME", r"NPS5_SHOW_FPS", r"KYTY_FRAME_TIMES_LOG", r"NPS5_TITLE_RESOLUTION", r"K4.*", r"RUN_.*", r"VPAD", r"NPS5_VPAD.*", r"ASTRO_ARGS"]
 
 
 class Fail(Exception):
@@ -119,7 +120,25 @@ def row_hw(row):
     return m.group(1) if m else None
 
 
-def compose(repo, tid, environ=None, hw=None):
+RENDERER_NOTE_RE = re.compile(r"(?:^|\s)renderer=(metal|vulkan)\b")
+
+
+def row_renderer(row):
+    """The `renderer=` a register row's note names, or None (the words of a Vulkan run)."""
+    m = RENDERER_NOTE_RE.search(row.get("note") or "")
+    return m.group(1) if m else None
+
+
+RUNTIME_NOTE_RE = re.compile(r"(?:^|[\s(])runtime=(keel)\b")
+
+
+def row_runtime(row):
+    """The `runtime=keel` a register row's note names (a word of the Keel runtime, the v2.0 default), or None."""
+    m = RUNTIME_NOTE_RE.search(row.get("note") or "")
+    return m.group(1) if m else None
+
+
+def compose(repo, tid, environ=None, hw=None, renderer=None, runtime=None):
     """-> {KEY: value} the profile gives a player: game.py compose_env on the back end the profile names, plus the deny list file as
     `nps5 run` adds it. The same code path as `nps5 run --dry-run` up to the machine-local layers (titles/<id>.env, scene, cache)."""
     environ = dict(os.environ if environ is None else environ)
@@ -127,7 +146,7 @@ def compose(repo, tid, environ=None, hw=None):
     try:
         p = g.Profile(*g.find_profile(tid, dict(environ, NPS5_PUBLIC_DIR=repo)))
         gpu = p.one("gpu")
-        env = {k: v for k, v, _ in g.compose_env(p, gpu, None, None, "func", g.resolve_hw(hw, environ))}
+        env = {k: v for k, v, _ in g.compose_env(p, gpu, None, None, "func", g.resolve_hw(hw, environ), renderer, runtime)}
     except g.Err as e:
         raise Fail("compose %s: %s" % (tid, e))
     deny = os.path.join(p.dir, "fast-math-deny.txt")
@@ -202,11 +221,11 @@ def cmd_check(args):
             print("profdrift %s: FAIL register: " % tid + "; ".join(problems)); bad += 1; continue
         envs = {}
         try:
-            for h in sorted({row_hw(r) for r in rows}, key=str):
-                envs[h] = compose(repo, tid, hw=h)
+            for h, d, rt in sorted({(row_hw(r), row_renderer(r), row_runtime(r)) for r in rows}, key=str):
+                envs[h, d, rt] = compose(repo, tid, hw=h, renderer=d, runtime=rt)
         except Fail as e:
             print("profdrift %s: FAIL %s" % (tid, e)); bad += 1; continue
-        err, warn, info = check_rows(rows, lambda r: envs[row_hw(r)], release)
+        err, warn, info = check_rows(rows, lambda r: envs[row_hw(r), row_renderer(r), row_runtime(r)], release)
         keeps = sum(1 for r in rows if r["verdict"] == "KEEP" and r["status"] in ("pending", "landed"))
         for m in warn: print("profdrift %s: WARN %s" % (tid, m))
         for m in err: print("profdrift %s: FAIL %s" % (tid, m))
@@ -224,7 +243,7 @@ def cmd_list(args):
         rows, problems = read_register(repo, tid)
         if rows is None: print("%s: no register" % tid); continue
         for r in rows:
-            env = compose(repo, tid, hw=row_hw(r))
+            env = compose(repo, tid, hw=row_hw(r), renderer=row_renderer(r), runtime=row_runtime(r))
             st = "IN-PROFILE" if has_word(env, r) else ("UNRESOLVED" if r["unresolved"] else "not in profile")
             print("%s\t%s\t%s\t%s %s\t%s\t%s" % (tid, r["word"], r["verdict"], r["status"], r["commit"], st, r["owner"]))
         for p in problems: print("%s: PROBLEM %s" % (tid, p))
@@ -291,7 +310,7 @@ def cmd_diff(args):
     tid, path = pos
     with open(path, encoding="utf-8", errors="replace") as f:
         dump = parse_dump(f.read())
-    comp = compose(repo, tid)
+    comp = compose(repo, tid, renderer=dump.get("NPS5_RENDERER") if dump.get("NPS5_RENDERER") in ("metal", "vulkan") else None)
     d = diff_env(dump, comp, ign)
     print("profdrift diff %s: %s (%d words) vs the profile composition (%d words); %d run-only/path words ignored" % (tid, path, len(dump), len(comp), len(d["ignored"])))
     print("RIG-ONLY (the test run carried these; players do not): %d" % len(d["rig_only"]))

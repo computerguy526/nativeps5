@@ -75,6 +75,10 @@ class RuleTests(unittest.TestCase):
     def test_rc86_is_memory_not_crash(self):
         r = self.j(rj("FAIL_RC86", 86)); self.assertEqual(r["status"], "red"); self.assertIn("memory", r["reasons"][0]); self.assertNotIn("crash", r["reasons"][0])
 
+    def test_metal_guard_exits_are_named(self):
+        for rc, word in ((88, "stopped answering"), (89, "GPU error")):
+            r = self.j(rj("FAIL_RC%d" % rc, rc)); self.assertEqual(r["status"], "red"); self.assertIn(word, r["reasons"][0])
+
     def test_red_line_in_log(self):
         r = self.j(rj(), err="foo\n[RED] mem-limit hit\n"); self.assertEqual(r["status"], "red"); self.assertIn("mem-limit", r["reasons"][0])
 

@@ -17,12 +17,16 @@
 #   lineage   <name> recomp=<commit> [shift=<hex>] [free note]
 #   kvwords   key=value words (translate flags)
 #   envrow    KEY=VALUE [when] [why]; when = - or conditions joined by , : gpu=kyty|anyps5  build=<version or eboot prefix>  scene=<name>  class=func|perf
+#             renderer=metal|vulkan (the renderer of this run)  runtime=kyty|keel (keel/main: `nps5 run --runtime keel`; rows without it hold in both)  mac=tested|untested (games/metal-macs.tsv: the Metal renderer ran on such a Mac)
 #             and the hardware conditions hw=<machine class or chip> hw!=  gpufam=<g13..g17> gpufam!=  ram<=N ram>=N (GB)
-#             cores<=N cores>=N (performance cores)  os<=N os>=N (macOS major version)
+#             cores<=N cores>=N (performance cores)  os<=N os>=N (macOS major version)  osbuild=<build> osbuild!=  gen<=N gen>=N (Apple M<n>)
+#   rendererrow metal|vulkan [when] [why]; which renderer `nps5 run` starts with; the last row whose conditions hold wins, none = vulkan (docs/renderers.md)
+#   metalrow  open|flag [hardware conditions the title needs on Metal] [a sentence for the player]; open = --renderer, the player's settings or a
+#             `renderer` row may choose Metal; flag = only --renderer metal
 #   forbidrow KEY[=VALUE] [why]; refused from any source (profile, preset, --env), exit 78
 #   marker    <name> <spec>; spec = log:<regex> | open:<regex> | present:<n>
 #   runsecs   default=<s> max=<s>
-#   cache     kind=kyplst|journal|none [dir=player] [code=ue5] [limit_mb=<n>] [cap_mb=<n>] [app_ver=<x.y.z>]   (journal = no list: a stable per-player dir the title fills while played; cap_mb = the title's driver cache file cap, 1024..3584, default 1024: limit_mb stays <= 7/8 of it)
+#   cache     kind=kyplst|journal|none [dir=player] [code=ue5|unity] [code_forms=all] [limit_mb=<n>] [cap_mb=<n>] [app_ver=<x.y.z>]   (journal = no list: a stable per-player dir the title fills while played; cap_mb = the title's driver cache file cap, 1024..3584, default 1024: limit_mb stays <= 7/8 of it)
 #   ue5row    decoder=<0x guest vaddr> fp=<16 hex FNV-1a 64 of the 64 bytes at it> abi=oodlelz14 (all three; needs cache code=ue5, which needs kind=kyplst dir=player)
 #   addrbuild guest address (hex) [build=<version or eboot prefix>]
 #   scenery   <level> <preset|category> src=<sha256> class=<class> drop=<len>:<hash16>[,...] [file=<len>:<hash16>] [strip=suspend_group] (category rows) or [keep=<len>:<hash16>[,...]] (legacy rows: models never removed, collision shapes); preset = reduced | minimal (legacy 5-word form), category = flowers | grass | moss | other; file= = hash of a sub-level file's path below the level folder (absent = level.lvx); names only as hashes (scripts/nps5lib/scenery.py)
@@ -34,7 +38,7 @@
 # Free keys: fact.<anything> is never read by a tool (people and the README only). Any other unknown key is an error.
 # Conditional env rows: `env<TAB>KYTY_X=1<TAB>gpu=kyty,class=perf<TAB>why`. All conditions must hold (AND). Only conditions whose
 #   input was given to `game.py --env` can hold: `scene=` needs --scene, `class=` needs --class; `gpu=` defaults to the profile gpu,
-#   `build=` to the package build. Later rows override earlier rows for the same KEY.
+#   `build=` to the package build, `renderer=` to vulkan. Later rows override earlier rows for the same KEY.
 # Hardware conditions (docs/reference/hardware.md): the machine comes from `--hw` (default auto = scripts/nps5lib/hw.py on this Mac, or
 #   NPS5_HW); with `--hw none` or an unknown machine no hardware condition holds. `hw=m4pro-24g` is one machine class, `hw=m4pro` every
 #   memory size of that chip. A VALUE may hold {gpufam}, {osbuild} and {hw}, filled from the machine (compiled-cache identities).
@@ -56,6 +60,8 @@ lineage	lineage	no	many	-	-	patch, validated	one row per relink that was run
 canonical_lineage	words	no	one	-	-	run	lineage `nps5 run` takes when titles/<id>.env names no binary
 patches_default	words	no	one	-	-	run	patches the canonical binary carries
 gpu	enum	yes	one	kyty|anyps5	-	run	default back end
+renderer	rendererrow	no	many	-	vulkan	run, cache, doctor	the renderer of the Kyty back end (vulkan or metal), optionally conditional
+metal_renderer	metalrow	no	one	-	-	run, cache, doctor	the title has settings for the Metal renderer: who may choose it and what the Mac needs
 preset	relpath	no	one	-	-	run	env preset file for the default back end (titles/kyty-preset.env)
 foliage_table	relpath	no	one	-	-	run	Kyty foliage lever table (KYTY_FOLIAGE_FILE, kyty back end only): wind vertex program keys + const-buffer dword offsets / ops (games/README.md)
 env	envrow	no	many	-	-	run	env delta over the preset, optionally conditional

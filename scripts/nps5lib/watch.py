@@ -21,7 +21,12 @@ Thresholds (s): black_fail (profile blank_fail_s, default 40), stall_fail (stall
 Progress-aware stall: a new dumped frame counts as progress (the Kyty back end prints no [pstat], so frame dumps are its only present
 signal), and while a log/open/scene/marker target is still pending and no present counter exists (dump-only runs, whose frame cadence is coarse)
 the default stall limit is raised to PENDING_STALL (150 s); a run with a counter that freezes still stalls at the normal limit. An explicit
-`,stall:N` or a profile stall_fail_s is always honoured as written."""
+`,stall:N` or a profile stall_fail_s is always honoured as written.
+A game that still presents is never a stall: the Metal renderer's "[psm] perf: fps=" line (every 300 frames) is progress, as is a count of its
+shader preparation that goes up; `nps5 run` gives a
+Metal run a log of every frame (KYTY_FRAME_TIMES_LOG), and once all frame dumps a run may write are there (KYTY_DUMP_FRAMES; a fast title
+writes them in half the time) their silence says nothing: without another present signal only a process that neither writes a line nor uses
+the CPU has stalled, and a last dump that was black is not a black screen."""
 from __future__ import annotations
 
 import os
@@ -37,6 +42,8 @@ import frames  # noqa: E402
 NUM = r"(\d+(?:\.\d+)?)"         # a number float() accepts: a torn line ("luma=." or "1.2.3") must not stop the watcher
 PSTAT = re.compile(r"\[pstat\] wall=%s presents=(\d+) luma=%s black=%s sd=%s diff=%s" % (NUM, NUM, NUM, NUM, NUM))
 SCENE_OPEN = re.compile(r"\[(?:scene|level)-open\] (\S+)(?: t=%s)?" % NUM)
+PSM_PREPARE = re.compile(r"\[psm\] cache: preparing: (\d+) of (\d+)|KYTY_EVENT: prepare-progress .*?(shaders=\S+ pipelines=\S+ compute=\S+)")      # its shader preparation
+PSM_PERF = re.compile(r"\[psm\] perf: fps=%s" % NUM)            # the Metal renderer: frames were shown since the last such line
 PREB = re.compile(r"\[prebuild\] Compiling shaders\s+(\d+) / (\d+)")
 PREB_DONE = re.compile(r"\[prebuild\] (\d+) / (\d+) pipelines in")
 PENDING_STALL = 150.0            # default stall limit while a marker target (scene/log/open/marker) is not reached yet
@@ -129,6 +136,8 @@ class Judge:
         self.note = ""
         self.window_pending = False
         self.scenes = {}                 # scene name -> age of its [scene-open] line
+        self.measured = False            # a picture measurement that does not come from a frame dump ([pstat])
+        self.dumps_done = False          # every frame dump the run may write has been written: no more news from them
 
     # ---- inputs
     def feed_present(self, age, presents):
@@ -166,7 +175,17 @@ class Judge:
         if m:
             self.feed_present(age, int(m.group(2)))
             self.feed_picture(age, float(m.group(3)), float(m.group(4)))
+            self.measured = True
             return
+        m = PSM_PREPARE.search(line)
+        if m:
+            if m.groups() != self.prebuild_cnt:
+                self.prebuild_cnt, self.t_prebuild, self.prebuild_active = m.groups(), age, True
+            return
+        m = PSM_PERF.search(line)
+        if m and float(m.group(1)) > 0:
+            self.feed_present(age, max(self.last_presents, 1))
+            self.feed_progress(age)
         m = PREB.search(line)
         if m:
             cnt = (int(m.group(1)), int(m.group(2)))
@@ -234,7 +253,10 @@ class Judge:
             self.window_pending = t0 is not None
         # black: no picture N s after it should have appeared, or black for N s after one was shown
         ref = None
-        if self.prebuild_active and self.t_prebuild is not None and age - self.t_prebuild < self.stall_fail:
+        blind = self.dumps_done and not self.measured      # nothing shows the screen any more
+        if blind:
+            pass
+        elif self.prebuild_active and self.t_prebuild is not None and age - self.t_prebuild < self.stall_fail:
             ref = None            # compiling: black is expected, the stall rule watches the counter
         elif self.t_pic is None and self.t_first_sample is not None:
             ref = max(self.t_first_present or 0, self.t_first_sample, self.t_prebuild or 0)
@@ -246,8 +268,8 @@ class Judge:
         stall_fail = self.stall_fail
         if not self.stall_explicit and u and u["kind"] in ("scene", "log", "open") and self.t_marker is None and self.t_first_present is not None and not self.counted:
             stall_fail = max(stall_fail, PENDING_STALL)
-        prog = [self.t_present_progress, self.t_prebuild, self.t_log if self.t_first_present is None else None,
-                self.t_cpu if self.t_first_present is None else None]
+        alive = self.t_first_present is None or (self.dumps_done and not self.counted)      # no present signal (yet, or any more): signs of life count
+        prog = [self.t_present_progress, self.t_prebuild, self.t_log if alive else None, self.t_cpu if alive else None]
         newest = max([p for p in prog if p is not None] + [0.0])
         if age - newest >= stall_fail:
             return (STALL, "no progress for %.0fs (last present %s, prebuild %s, log %.0fs)" % (age - newest, self.t_present_progress, self.t_prebuild, self.t_log))
@@ -291,10 +313,29 @@ def judge_for(plan, environ=None, max_s=None):
                  markers=profile_markers(p), scene_key=key, stall_explicit=bool(p and re.fullmatch(r"\d+", str(p.one("stall_fail_s") or ""))))
 
 
+class Tail:
+    """The new whole lines of a growing text file."""
+    def __init__(self, path):
+        self.path, self.pos, self.buf = path, 0, ""
+
+    def lines(self):
+        try:
+            with open(self.path, "r", errors="replace") as f:
+                f.seek(self.pos)
+                chunk = f.read()
+                self.pos = f.tell()
+        except OSError:
+            return []
+        *ls, self.buf = (self.buf + chunk).split("\n")
+        return ls
+
+
 class Sources:
     """Polls the files a run writes: new stderr text, perf csv rows, the newest dumped frame. Cheap; each call is incremental."""
-    def __init__(self, err_path, run_dir, times_log=None):
+    def __init__(self, err_path, run_dir, times_log=None, dump_cap=None, also=()):
         self.err, self.dir = err_path, run_dir
+        self.also = [Tail(p) for p in also]          # other logs whose lines count too (a prepare on the Metal renderer says its counts on stdout)
+        self.dump_cap, self.dumps = dump_cap, 0      # KYTY_DUMP_FRAMES: how many frame dumps the run may write; how many are there
         self.times_log, self.times_pos, self.times_n = times_log, 0, 0     # KYTY_FRAME_TIMES_LOG: one line per presented frame
         self.pos, self.buf, self.seen_bmp, self.csv_n = 0, "", None, 0
 
@@ -328,6 +369,9 @@ class Sources:
         *ls, self.buf = self.buf.split("\n")
         return ls
 
+    def more_lines(self):
+        return [l for t in self.also for l in t.lines()]
+
     def presents(self):
         for d in (self.dir, os.path.join(self.dir, "frames")):
             c = os.path.join(d, "perf_frames.csv")
@@ -342,6 +386,7 @@ class Sources:
         d = os.path.join(self.dir, "frames")
         try:
             names = [os.path.join(d, n) for n in os.listdir(d) if n.lower().endswith(".bmp")]
+            self.dumps = len(names)
             newest = max(names, key=os.path.getmtime)
         except (OSError, ValueError):
             return None
@@ -352,6 +397,12 @@ class Sources:
         if st:
             self.seen_bmp = sig
         return st
+
+
+def dump_cap(env):
+    """How many frame dumps a run may write (KYTY_DUMP_FRAMES of its environment); None when it has no such limit."""
+    v = str(env.get("KYTY_DUMP_FRAMES", ""))
+    return int(v) if v.isdigit() and int(v) > 0 else None
 
 
 def stop_child(pr, grace=30, sleep=time.sleep):
@@ -379,7 +430,7 @@ def follow(pr, judge, src, now=time.time, sleep=time.sleep, poll=1.0, lsof=None,
     lsof_t = -99
     while pr.poll() is None:
         age = now() - t0
-        for ln in src.lines():
+        for ln in src.lines() + (src.more_lines() if hasattr(src, "more_lines") else []):
             judge.feed_line(age, ln)
         n = src.presents()
         if n is None and hasattr(src, "frame_times"):
@@ -391,6 +442,9 @@ def follow(pr, judge, src, now=time.time, sleep=time.sleep, poll=1.0, lsof=None,
             judge.feed_picture(age, pic[0], pic[1])
             judge.feed_present(age, max(judge.last_presents, 1))     # a dumped frame proves a present
             judge.feed_progress(age)                                 # ... and a new one is progress for the stall rule
+        cap = getattr(src, "dump_cap", None)
+        if cap and src.dumps >= cap:
+            judge.dumps_done = True
         cpu = getattr(pr, "cpu_seconds", lambda: None)()
         if cpu is not None and cpu_prev is not None and age > age_prev:
             judge.feed_cpu(age, (cpu - cpu_prev) / (age - age_prev))

@@ -3,11 +3,15 @@
 
   nps5 run <id> [--scene NAME] [--until SPEC[+N]] [--secs N] [--class func|perf] [--tag T]
                [--gpu kyty|anyps5] [--bin PATH] [--patch NAMES] [--arm LABEL:KEY=VAL,...]
-               [--env KEY=VAL]... [--workdir NAME] [--save NAME] [--scenery full|reduced|minimal|balanced|performance|custom:<cat>[+<cat>]] [--scenery-keys on|off] [--flowers on|off] [--play] [--no-dlc] [--dry-run]
+               [--renderer metal|vulkan] [--runtime kyty|keel] [--env KEY=VAL]... [--workdir NAME] [--save NAME] [--scenery full|reduced|minimal|balanced|performance|custom:<cat>[+<cat>]] [--scenery-keys on|off] [--flowers on|off] [--play] [--no-dlc] [--dlc-test [all|LABEL,...]] [--dry-run]
 
 Environment, lowest to highest: safety base < profile (games/<id>/game.tsv: preset, rows, schema keys, scene rows)
 < titles/<id>.env ENV < scene pad < --arm < --env. The final set is then checked (env_forbidden, GPU profiling
 ban, memory limit never above the machine's, run length cap, one title at a time, no second GPU process).
+--renderer metal|vulkan  the renderer of this run (docs/renderers.md). Without it: Vulkan if the Metal renderer stopped last time, else your
+RENDERER= (titles/<id>.env) or NPS5_RENDERER (environment, nps5.conf), else the game's profile. --dry-run prints the choice and why.
+--runtime kyty|keel  (keel/main only) the GPU library family: kyty (default) = today's; keel = NPS5_KEEL_LIB on the Metal renderer; also RUNTIME= in
+titles/<id>.env, NPS5_RUNTIME. Rows `runtime=keel` of a profile hold only then (scripts/nps5lib/keelrt.py, docs/runtime-keel.md).
 --scenery P  the player's scenery setting (also NPS5_SCENERY in the environment, `--env`, or titles/<id>.env). `full` (default, or
 unset) changes nothing. `reduced` / `minimal` / `balanced` / `performance` / `custom:flowers+grass...` thin the level objects the title's profile
 has `scenery` rows for: a copy of your own level files is generated under <scratch>/scenery/<id>/<setting>/ and mounted by the runtime
@@ -21,6 +25,8 @@ first frame (no keys needed; with --scenery-keys on the keys start with 6 off). 
 start unchanged with one warning.
 --no-dlc  the title sees no add-ons (DLC) this run, though the build kept a manifest (NPS5_ADDCONT_MANIFEST=off); without it the manifest
         `nps5 build` kept beside the build is passed unless NPS5_ADDCONT_MANIFEST is already set (nps5lib/addcont.py)
+--dlc-test [all|LABEL,LABEL...]  LOCAL TEST: entitle extra add-on labels (NPS5_ADDCONT_EXTRA; all = the candidates `nps5 dlc labels <id>` finds). A label without
+        a content package can hang the game when it enters that content: this shows nothing "works". Never written into a profile or preset.
 --play  a person playing at the keyboard, not a test: sound on, no --until target and no early stop by the watcher, up
 to 7200 s (the default) without NPS5_RUN_REASON. Every other safety rule stays. Not for scripts or agents: the 180 s cap
 is what bounds an unattended run.
@@ -56,9 +62,11 @@ PLAY_CAP_S = 7200                                 # --play: an interactive sessi
 NAME_RE = r"[A-Za-z0-9_][A-Za-z0-9_.+:-]*"       # a tag, a save name, a relative work dir: one path component, never .. or a path
 RUN_JSON_KEYS = ("schema", "title", "tag", "class", "gpu", "scene", "until", "secs", "arm", "build", "lineage", "patches",
                  "binary", "components", "env", "machine", "command", "timings", "rc", "verdict", "logs", "warnings")
-TITLES_KEYS = ("BIN", "BIN_DIR", "GAME", "APP0", "GPU", "ENV", "KK", "LIBS", "KYTY_LIB", "WORKDIR", "USERDATA", "DUMP_VERIFY",
+TITLES_KEYS = ("RUNTIME", "KEEL_LIB", "BIN", "BIN_DIR", "GAME", "APP0", "GPU", "RENDERER", "ENV", "KK", "LIBS", "KYTY_LIB", "KYTY_METAL_LIB", "WORKDIR", "USERDATA", "DUMP_VERIFY",
                "PKG", "PKGFSD", "PKG_CACHE_DIR")      # the last three: APP0 is a package stub tree (pkgsource.py)
 BASE_WORDS = ("NPS5_AUDIO_NULL=1", "PS4_RECOMP_HEADLESS=1", "PS4_NO_DIALOGS=1", "PS4_LANG=en")
+METAL_GUARD_WORDS = (("NPS5_PSM_GUARD_ON", "1"), ("NPS5_PSM_GUARD", "1"))
+INJECT_WORDS = ("NPS5_STALL_INJECT", "NPS5_STALL_INJECT_OK", "NPS5_PSM_GUARD_INJECT")   # test rigs that hang or fault the renderer on purpose
 PROFILE_BAN = ("APS5_PROFILE_PASSES", "APS5_PROFILE_GPU")      # plus KYTY_EOP_TIMESTAMPS=gpu
 
 
@@ -75,6 +83,11 @@ def _game():
 
 def _watch():
     spec = importlib.util.spec_from_file_location("nps5watch", os.path.join(HERE, "watch.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+
+
+def _renderer():
+    spec = importlib.util.spec_from_file_location("nps5_renderer", os.path.join(HERE, "renderer.py"))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 
 
@@ -98,6 +111,11 @@ def _kyplst():
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 
 
+def _dlclabels():
+    spec = importlib.util.spec_from_file_location("nps5_dlclabels", os.path.join(HERE, "dlclabels.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+
+
 def _addcont():
     spec = importlib.util.spec_from_file_location("nps5_addcont", os.path.join(HERE, "addcont.py"))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
@@ -105,6 +123,11 @@ def _addcont():
 
 def _buildid():
     spec = importlib.util.spec_from_file_location("nps5_buildid", os.path.join(HERE, "buildid.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+
+
+def _appseal():
+    spec = importlib.util.spec_from_file_location("nps5_appseal", os.path.join(HERE, "appseal.py"))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 
 
@@ -198,6 +221,11 @@ class Plan:
     """Everything decided before a run. Plain data so tests can inspect it."""
     def __init__(self):
         self.env = {}; self.layers = {}; self.order = []; self.warnings = []
+        self.runtime, self.runtime_where, self.keel_lib, self.keel_problem = "kyty", "default", "", ""     # keelrt.py
+        self.renderer = "vulkan"               # the renderer of this run, where that comes from and why (renderer.py)
+        self.renderer_source = self.renderer_reason = ""
+        self.renderer_lines = []               # plain sentences about it for the player
+        self.renderer_leftover = None          # the fallback marker of a Metal run that never came to its end, not written yet
         self.metal_launch = ""                 # non-empty: this start runs WITHOUT our Metal shaders (why); recorded in run.json
         self.live = None                       # (scenery.Live, state file) when the scenery keys are on
         self.source = None                     # pkgsource.source_of: folder or package (set by compose)
@@ -247,6 +275,9 @@ def deny_list_problem(env):
 
 def check_final(g, p, plan, secs, environ, gpu):
     """The safety rules on the FINAL environment, whatever layer a word came from. Raises Refuse(78)."""
+    why = _dlclabels().check_layers(plan)
+    if why:
+        raise Refuse(why)
     forb = [c[0] for c in p.get("env_forbidden") if c]
     for k in plan.order:
         v = plan.env[k]
@@ -283,6 +314,15 @@ def check_final(g, p, plan, secs, environ, gpu):
         raise Refuse("%s (%s) while fast math is on (KYTY_GPU_ACCURACY=%s): every shader would get fast math and the Metal overrides would silently miss; "
                      "fix the path, or set KYTY_FAST_MATH_DENY_OPTIONAL=1 to run without the list on purpose"
                      % (why, plan.layers.get("KYTY_FAST_MATH_DENY", "?"), plan.env.get("KYTY_GPU_ACCURACY")))
+    if getattr(plan, "renderer", "") == "metal":       # the GPU guard is what keeps a stalled GPU from taking the Mac down: no switch turns it off
+        for k, safe in METAL_GUARD_WORDS:
+            if plan.env.get(k, safe) != safe:
+                raise Refuse("%s=%s (%s) is refused with the Metal renderer: the GPU guard stays on" % (k, plan.env[k], plan.layers.get(k, "?")))
+    if _keelrt().is_release(environ):      # the release app bundle never carries the hang / fault injection words (a checkout may, for tests)
+        inj = [w for w in plan.env if w in INJECT_WORDS or w.startswith("NPS5_STALL_INJECT")]
+        if inj:
+            raise Refuse("%s (%s) is refused in a release: the stall / guard injection words are test rigs" % (
+                ", ".join(sorted(inj)), ", ".join(plan.layers.get(w, "?") for w in sorted(inj))))
     ban_on = (p.one("gpu_profile_ban", "on") or "on") != "off"
     prof = [k for k in PROFILE_BAN if plan.env.get(k, "0") not in ("", "0")]
     if plan.env.get("KYTY_EOP_TIMESTAMPS") == "gpu":
@@ -369,8 +409,13 @@ def ensure_game_folder(plan, environ):
 
 
 def list_files_real(plan, environ):
-    """A Kyty title started from its package: the pipeline list's data files (Kyty reads them by host path, never through the
-    package helper) are copied into the game folder as real files, once (pkgsource.materialize_files). -> None or why not."""
+    """A Kyty title started from its package on the Vulkan renderer: the pipeline list's data files (the Vulkan library in use reads
+    them by host path, never through the package helper) are copied into the game folder as real files, once
+    (pkgsource.materialize_files). -> None or why not.
+    Never on the Metal renderer: its library reads a data file that is only a package stub through the runtime's package reader,
+    as the game does (Kyty pipelineListGameFile.h), so nothing of the game is copied out (game source transparent)."""
+    if getattr(plan, "renderer", None) == "metal":
+        return None
     g = getattr(plan, "game", None) or {}
     lst, helper = plan.env.get("KYTY_PIPELINE_LIST", ""), plan.env.get("NPS5_PKGFSD", "")
     if g.get("kind") not in ("package", "stubs") or not g.get("pkg") or not helper or not lst or not os.path.isfile(lst):
@@ -449,6 +494,104 @@ def canonical_build(p, mo, sha, plan, environ):
     return None, None, "; ".join(tried) or "the eboot it was translated from is not found (titles GAME/APP0)"
 
 
+VERIFY_OVERRIDE = "porting"     # NPS5_VERIFY=porting: a binary of another game build runs with a warning (porting work only)
+
+
+def dump_build(plan, environ):
+    """Identity of the game the run would read (titles APP0's eboot.bin, else the package's): dict(sha256, unwrap_sha256, canon,
+    label, path) or None when no eboot is reachable. Remembered per file (buildid cache), so a start pays the hash once."""
+    if plan is None:
+        return None
+    bid = _buildid()
+    cache = os.path.join(environ.get("NPS5_SCRATCH", ""), "buildid") if environ.get("NPS5_SCRATCH") else None
+    for label, key, opener in eboot_sources(None, plan):
+        where = key.split(":")[1] if key.startswith(("file:", "pkg:")) else key
+        try:
+            info = dict(bid.identify_cached(key, opener, cache))
+        except (OSError, ValueError) as e:
+            return dict(sha256=None, unwrap_sha256=None, canon=None, label=label, path=where, problem=str(e))
+        info.update(label=label, path=where)
+        return info
+    return None
+
+
+def seal_canon(path):
+    """The canonical build ID a sealed .app records for the eboot it was built from (appseal.py), else None."""
+    try:
+        contents = os.path.dirname(os.path.dirname(os.path.realpath(path)))
+        seal = _appseal().read_seal(contents)
+        return seal.get("canon") if seal else None
+    except Exception:
+        return None
+
+
+def check_dump_build(p, sha, plan, environ, notes, path=None):
+    """The binary must have been translated from the build of the game it is pointed at: whole-file SHA-256 equal, or the same
+    canonical build (the binary's build row canon= equals the dump's canonical ID). Another build -> Refuse(78), or a warning
+    under NPS5_VERIFY=porting. A known row for the binary is NOT enough: two builds of one version both have rows."""
+    if not sha:
+        return
+    d = dump_build(plan, environ)
+    if d is None:
+        notes.append("no game eboot reachable (titles GAME/APP0): the binary's game build was not compared")
+        return
+    if d.get("problem"):
+        notes.append("the game's eboot could not be identified (%s): %s" % (d["label"], d["problem"]))
+        return
+    if sha in (d.get("sha256"), d.get("unwrap_sha256")):
+        return
+    bcanon = next((c for _v, eb, c in p.build_rows() if eb and c and sha.startswith(eb)), None) or (seal_canon(path) if path else None)
+    if bcanon and d.get("canon") and d["canon"].startswith(bcanon[:16]):
+        notes.append("the game holds another form of the binary's build (canonical %s): same program bytes" % bcanon)
+        return
+    brow = next((v for v, eb, _c in p.build_rows() if eb and sha.startswith(eb)), None)
+    drow, _how = _buildid().match_rows(p.build_rows(), sha=d.get("sha256"), canon=d.get("canon"))
+    msg = ("the binary was translated from game build %s (%s) but the game it would read (%s, %s) is build %s (canonical %s, %s): "
+           "another build of the game - its code, patch sites and tier-1 fallback do not match. Use an app built from this dump "
+           "(nps5 build <the dump>), or point GAME at the dump the binary was built from; `nps5 verify-app` lists what to port. "
+           "NPS5_VERIFY=%s runs anyway (porting work only)"
+           % (sha[:16], "row %s" % brow if brow else "no build row", d["label"], d["path"], (d.get("sha256") or "?")[:16],
+              (d.get("canon") or "?")[:16], "row %s" % drow if drow else "no build row", VERIFY_OVERRIDE))
+    if (environ or {}).get("NPS5_VERIFY") == VERIFY_OVERRIDE:
+        notes.append("WARNING (NPS5_VERIFY=%s): %s" % (VERIFY_OVERRIDE, msg))
+        return
+    raise Refuse(msg)
+
+
+def check_app_seal(path, plan, environ, notes):
+    """A binary inside a sealed .app (Contents/Resources/nps5-seal.txt, appseal.py): its files and the game files the seal
+    recorded must be the ones the build wrote (a partial copy, a truncated or corrupted file -> Refuse(78); NPS5_VERIFY=porting
+    warns). Hashes are remembered by size + mtime + inode in the per-user verify cache: a start pays a stat per file."""
+    contents = os.path.dirname(os.path.dirname(os.path.realpath(path)))
+    if os.path.basename(os.path.dirname(os.path.realpath(path))) != "MacOS" or not os.path.isdir(os.path.join(contents, "Resources")):
+        return
+    s = _appseal()
+    try:
+        seal = s.read_seal(contents)
+    except s.SealError as e:
+        bad = ["the app's seal is unreadable: %s" % e]
+        seal = None
+    else:
+        if seal is None:
+            notes.append("the app carries no seal (built before 12-13): its files were not checked (nps5 verify-app --seal records one)")
+            return
+        cache = s.Cache(s.default_cache_path(environ), full=(environ or {}).get("NPS5_VERIFY") == "full")
+        res = s.check_app(seal, contents, cache)
+        app0 = plan.titles.get("APP0") if plan is not None else None
+        if app0 and os.path.isdir(app0):
+            res += s.check_game(seal, app0, cache)
+        bad = [t for st, t in res if st == "FAIL"]
+        notes += [t for st, t in res if st == "NOTE"]
+    if not bad:
+        return
+    msg = "integrity: %s%s. Copy or rebuild the app again (`nps5 verify-app` shows every file); NPS5_VERIFY=%s runs anyway" % (
+        "; ".join(bad[:4]), " (+%d more)" % (len(bad) - 4) if len(bad) > 4 else "", VERIFY_OVERRIDE)
+    if (environ or {}).get("NPS5_VERIFY") == VERIFY_OVERRIDE:
+        notes.append("WARNING (NPS5_VERIFY=%s): %s" % (VERIFY_OVERRIDE, msg))
+        return
+    raise Refuse(msg)
+
+
 def verify_binary(g, p, sel, environ, patchmod=None, plan=None):
     """Checks the binary against the profile: embedded build ID has a build row, requested patches are applied
     (sidecar first, else by reading the sites). -> dict(build_id, build, sidecar, notes). Raises Refuse(78).
@@ -472,6 +615,8 @@ def verify_binary(g, p, sel, environ, patchmod=None, plan=None):
         mo.close()
     if sha:
         info["build_id"] = sha[:16]
+        check_dump_build(p, sha, plan, environ, notes, path)
+        check_app_seal(path, plan, environ, notes)
         if not hit:
             raise Refuse("binary build ID %s has no build row in %s/game.tsv (%s); by content: %s"
                          % (sha[:16], p.id, ", ".join(eb for _, eb in rows), why))
@@ -702,6 +847,93 @@ def _scenery_key_words(plan, sc, scratch, tid):
     plan.put("KYTY_SCENE_KEYS", "1", "scenery"); plan.put("KYTY_SCENE_STATE_FILE", st, "scenery"); plan.put("KYTY_SCENE_SKIP_FILE", tb, "scenery")
 
 
+def kyty_lib(named, environ):
+    """The Kyty library of the Vulkan renderer. named: a .dylib, or the folder (a Kyty checkout, or one with the library in it); else
+    NPS5_KYTY_GPU_LIB or the Kyty checkout's build."""
+    if not named:
+        return environ.get("NPS5_KYTY_GPU_LIB") or os.path.join(environ["NPS5_KYTY_DIR"], "build-arm64", "kyty_gpu.dylib")
+    kl = os.path.expanduser(named)
+    if not kl.endswith(".dylib"):
+        kl = os.path.join(kl, "kyty_gpu.dylib") if os.path.isfile(os.path.join(kl, "kyty_gpu.dylib")) else os.path.join(kl, "build-arm64", "kyty_gpu.dylib")
+    return kl
+
+
+def _keelrt():
+    spec = importlib.util.spec_from_file_location("nps5_keelrt", os.path.join(HERE, "keelrt.py"))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+
+
+def choose_runtime(plan, opts, arm, titles, environ, default_ok=True):
+    """Sets plan.runtime (kyty unless asked) and, for keel, the library. keel needs the Metal renderer and no arm kyty= library."""
+    k = _keelrt()
+    dirs = [d for d in (os.path.dirname(kyty_lib(titles.get("KYTY_LIB"), environ)) if (titles.get("KYTY_LIB") or environ.get("NPS5_KYTY_GPU_LIB") or environ.get("NPS5_KYTY_DIR")) else "",
+                        os.path.join(environ["NPS5_KYTY_DIR"], "build-keel") if environ.get("NPS5_KYTY_DIR") else "") if d]
+    said = opts.get("runtime") or titles.get("RUNTIME") or environ.get("NPS5_RUNTIME")
+    if default_ok and not said and not arm["pieces"].get("kyty") and opts.get("renderer") != "vulkan" and k.lib_path(titles, environ, dirs)[1] and k.is_release(environ):
+        want = os.path.join(dirs[0] if dirs else "", k.LIB_NAME)
+        raise Refuse("the Keel library %s is missing from this installation: reinstall nps5 (a release does not start without it)" % want, 2)
+    try:
+        plan.runtime, plan.runtime_where = k.choose(opts.get("runtime"), titles, environ, found=default_ok and not arm["pieces"].get("kyty") and not k.lib_path(titles, environ, dirs)[1] and opts.get("renderer") != "vulkan")
+    except k.Bad as e:
+        raise Refuse(str(e), 2)
+    if plan.runtime != "keel":
+        return
+    if arm["pieces"].get("kyty"):
+        raise Refuse("--runtime keel and --arm kyty= both name the GPU library", 2)
+    if opts.get("renderer") == "vulkan":
+        raise Refuse("--runtime keel needs the Metal renderer (--renderer vulkan was given)", 2)
+    plan.keel_lib, plan.keel_problem = k.lib_path(titles, environ, dirs)
+
+
+def choose_renderer(plan, g, p, gpu, opts, arm, titles, environ):
+    """Sets plan.renderer (and why) -> the Kyty library of this run. An arm's kyty= names the library, and with it the renderer when
+    --renderer does not: the Metal one for a file called like its library, else Vulkan. The profile's choice is not for a library
+    somebody brings."""
+    r = _renderer()
+    hw0 = g.resolve_hw(None, environ)       # v2.0: the Keel runtime is the default of every title that has Metal settings on the Kyty back end
+    choose_runtime(plan, opts, arm, titles, environ, default_ok=gpu == "kyty" and g.metal_renderer(p, hw0) is not None)
+    keel = plan.runtime == "keel"
+    named, flag = arm["pieces"].get("kyty"), opts.get("renderer")
+    vulkan = kyty_lib(named or titles.get("KYTY_LIB"), environ) if gpu == "kyty" else ""
+    lib, problem = (vulkan, "" if os.path.isfile(vulkan) else "the library of --arm kyty= is not there (%s)" % vulkan) if named else r.metal_lib(vulkan, environ, titles)
+    by_arm = bool(named) and flag is None and gpu == "kyty"
+    if by_arm:
+        flag = "metal" if os.path.basename(vulkan) == r.METAL_LIB else "vulkan"
+    hw = g.resolve_hw(None, environ)
+    state, plan.renderer_leftover = r.load_state(environ["NPS5_SCRATCH"], p.id, r.nps5_version())
+    if keel:       # the Keel library is the Metal library of this run; the title's Kyty stop counter neither blocks nor counts it
+        lib, problem, flag, state = plan.keel_lib, plan.keel_problem, "metal", None
+    try:
+        c = r.decide(p.id, gpu, g.metal_renderer(p, hw), g.renderer_row(p, hw, gpu=gpu), flag, state, r.config_of(titles, environ), problem)
+    except r.Bad as e:
+        raise Refuse(str(e), e.code)
+    plan.renderer, plan.renderer_source, plan.renderer_reason, plan.renderer_lines = c.renderer, c.source, c.reason, list(c.lines)
+    if keel:
+        plan.renderer_source, plan.renderer_reason = "runtime", "--runtime keel"
+    if by_arm:
+        plan.renderer_source, plan.renderer_reason = "arm", "the library of --arm kyty="
+    return lib if c.renderer == "metal" else vulkan
+
+
+RENDER_MODES = ("auto", "720", "540", "p720", "p540", "high", "low", "full")       # what the runtime takes (nps5_rscale_logic.h)
+
+
+def render_choice(plan, profile):
+    """NPS5_RENDER is the player's choice of the scene's size. A profile that holds the size with a row for every level
+    (NPS5_RENDER_LEVELS, which the runtime looks at first) would leave it without effect: the choice sets both words, unless the levels
+    were chosen as well. profile: {word: layer} as the profile left them."""
+    own = lambda k: k in plan.env and plan.layers[k] == profile.get(k)
+    v = plan.env.get("NPS5_RENDER", "").strip().lower()
+    if own("NPS5_RENDER_LEVELS") and not own("NPS5_RENDER") and v in RENDER_MODES:
+        plan.put("NPS5_RENDER_LEVELS", "*=" + v, plan.layers["NPS5_RENDER"])
+    # NPS5_PSM_SCALER_ALSO (the Metal renderer keeps a MetalFX scaler for each size the scene switches between, made ahead):
+    # one more scaler's memory, worth it only while the size may switch (auto); a fixed size switches it off.
+    if own("NPS5_PSM_SCALER_ALSO") and plan.env["NPS5_PSM_SCALER_ALSO"]:
+        lv = plan.env.get("NPS5_RENDER_LEVELS", "").lower()
+        if v != "auto" and "auto" not in lv:
+            plan.put("NPS5_PSM_SCALER_ALSO", "", "render size fixed (NPS5_RENDER=%s, NPS5_RENDER_LEVELS=%s)" % (v or "-", lv or "-"))
+
+
 def compose(tid, opts, environ=None, g=None):
     """Resolve a request into a Plan. No side effects beyond reading files."""
     environ = machine_env(environ)
@@ -725,6 +957,7 @@ def compose(tid, opts, environ=None, g=None):
     gpu = opts.get("gpu") or arm["pieces"].get("gpu") or titles.get("GPU") or p.one("gpu")
     if gpu not in ("kyty", "anyps5"):
         raise Refuse("GPU must be kyty or anyps5", 2)
+    kl = choose_renderer(plan, g, p, gpu, opts, arm, titles, environ)
     scene = opts.get("scene")
     row = None
     if scene:
@@ -788,6 +1021,9 @@ def compose(tid, opts, environ=None, g=None):
     plan.put("NPS5_RUNS_DIR", run_dir, "base")
     plan.put("NPS5_APP0_DIR", titles.get("APP0") or "<APP0 missing: set it in titles/%s.env>" % tid, "titles")
     plan.put("NPS5_TITLE_ID", tid, "base"); plan.put("NPS5_RUN_TAG", tag, "base")
+    for k, v in (("NPS5_VERSION", _renderer().release_version()), ("NPS5_WINDOW_TITLE_NAME", p.one("name") or "")):
+        if v:                                        # the window's title: NativePS5 v2.0.0 - <name>
+            plan.put(k, v, "base")
     plan.put("NPS5_SELF_MEM_LIMIT_MB", environ["NPS5_SELF_MEM_LIMIT_MB"], "machine")
     plan.put("NPS5_TITLE_RUN", "1", "runner"); plan.put("NPS5_RUN_CLASS", cls, "runner")
     kk = arm["pieces"].get("kk") or titles.get("KK")
@@ -800,13 +1036,6 @@ def compose(tid, opts, environ=None, g=None):
     libs = os.path.expanduser(libs) if libs else (environ.get("NPS5_ANYPS5_BUILD") or ANYPS5_MISSING)
     plan.put("DYLD_LIBRARY_PATH", host_lib_dir(libs), "back end")
     if gpu == "kyty":
-        kl = arm["pieces"].get("kyty") or titles.get("KYTY_LIB")
-        if kl:
-            kl = os.path.expanduser(kl)
-            if not kl.endswith(".dylib"):
-                kl = os.path.join(kl, "kyty_gpu.dylib") if os.path.isfile(os.path.join(kl, "kyty_gpu.dylib")) else os.path.join(kl, "build-arm64", "kyty_gpu.dylib")
-        else:
-            kl = environ.get("NPS5_KYTY_GPU_LIB") or os.path.join(environ["NPS5_KYTY_DIR"], "build-arm64", "kyty_gpu.dylib")
         plan.put("NPS5_GPU", "kyty", "back end"); plan.put("NPS5_KYTY_GPU_LIB", kl, "back end")
         plan.put("KYTY_FLIGHTREC_DIR", os.path.join(run_dir, "flightrec"), "base")   # always-on flight recorder: dumps beside the run log, not in the working directory
         if until:
@@ -814,12 +1043,19 @@ def compose(tid, opts, environ=None, g=None):
             # <run>/frames (one small BMP every 15th present, at most 150). Any later layer may override these words.
             plan.put("KYTY_DUMP_FRAMES", str(DUMP_FRAMES), "watch"); plan.put("KYTY_DUMP_FRAMES_EVERY", str(dump_every(secs)), "watch")
             plan.put("KYTY_DUMP_DIR", os.path.join(run_dir, "frames"), "watch")
+            if plan.renderer == "metal":       # ... and every frame in this log: the dumps run out early in a title that is fast
+                plan.put("KYTY_FRAME_TIMES_LOG", os.path.join(run_dir, "run.frames.log"), "watch")      # (the name frames.py looks for)
+        if plan.renderer == "metal":
+            r = _renderer()
+            for k, v in METAL_GUARD_WORDS[:1] + ((r.REASON_WORD, os.path.join(run_dir, r.REASON_NAME)),):
+                plan.put(k, v, "renderer")
     # 2. profile (preset, rows, schema keys, forbidden words)
     try:
-        for k, v, layer in g.compose_env(p, gpu, scene, None, cls, g.resolve_hw(None, environ)):   # hardware rows: this Mac or NPS5_HW
+        for k, v, layer in g.compose_env(p, gpu, scene, None, cls, g.resolve_hw(None, environ), plan.renderer, plan.runtime):   # hardware rows: this Mac or NPS5_HW
             plan.put(k, v, layer)
     except g.Err as e:
         raise Refuse(str(e), getattr(e, "code", 78))
+    profile = dict(plan.layers)
     # 2b. games/<id>/fast-math-deny.txt (guest shader hashes, no code): the shaders our own Metal translations replace keep exact
     #     math at every KYTY_GPU_ACCURACY, so their KosmicKrisp keys (and our verified texts) stay those of the high tier. A later
     #     layer may override the path (an empty value turns the list off).
@@ -857,7 +1093,17 @@ def compose(tid, opts, environ=None, g=None):
     #     (minutes, once; the card counts), so a first launch never sits on a blank window. An explicit cache arm (cache=, or --env
     #     KYTY_PIPELINE_JOURNAL_PATH=..., as `nps5 cache record|prepare|check` pass) or NPS5_RUN_SHADER_CACHE=0 turns this off.
     explicit = cache or any(kv.startswith("KYTY_PIPELINE_JOURNAL_PATH=") for kv in opts.get("env", [])) or any(k == "KYTY_PIPELINE_JOURNAL_PATH" for k, _ in arm["env"])
-    if not explicit and environ.get("NPS5_RUN_SHADER_CACHE", "1") != "0" and any(w in ("kind=kyplst", "kind=journal") for w in (p.one("cache", "") or "").split()) \
+    if plan.renderer == "metal":              # its own cache, beside the Vulkan ones: none of their words mean anything to it
+        own = os.path.join(plan.env["NPS5_CACHE_DIR"], "metal") if cache else _renderer().cache_dir(scratch, tid)
+        for k, v, note in metal_cache_words(tid, environ, own, titles.get("APP0"), make=not opts.get("dry")):
+            if k:
+                plan.put(k, v, "cache")
+            else:
+                plan.warnings.append(note)
+        pm = premap_path(plan.env.get("NPS5_PSM_PREMAP"), own)
+        if pm:
+            plan.put("NPS5_PSM_PREMAP", pm, "cache")
+    elif not explicit and environ.get("NPS5_RUN_SHADER_CACHE", "1") != "0" and any(w in ("kind=kyplst", "kind=journal") for w in (p.one("cache", "") or "").split()) \
             and (titles.get("GPU") or p.one("gpu", "kyty")) == "kyty" and titles.get("APP0"):
         for k, v, note in shader_cache_words(tid, environ, titles["APP0"], adopt=not opts.get("dry")):
             if k:
@@ -874,8 +1120,13 @@ def compose(tid, opts, environ=None, g=None):
         if not eq or not re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", k):
             raise Refuse("--env %r: KEY=VALUE expected" % kv, 2)
         plan.put(k, v, "--env")
+    render_choice(plan, profile)
     if "NPS5_TITLE_RUN" in plan.env:
         plan.env["NPS5_TITLE_RUN"] = "1"
+    if "NPS5_RENDERER" in plan.env:
+        raise Refuse("NPS5_RENDERER (%s) has no effect on a run that is already composed: use --renderer, or RENDERER= in %s" % (plan.layers["NPS5_RENDERER"], titles_path), 2)
+    if plan.renderer == "metal":
+        plan.put("NPS5_RENDERER", "metal", "renderer")      # for the log: what this run is
     # 5a. GAME is a package: its game folder is made now (once), before the level files are read below (a start that made it
     #     later had no level fixes on its first launch)
     if not opts.get("dry"):
@@ -915,6 +1166,13 @@ def compose(tid, opts, environ=None, g=None):
     if val:
         plan.put("NPS5_ADDCONT_MANIFEST", val, "addcont")
         plan.warnings.append(note)
+    if opts.get("dlc_test"):
+        if opts.get("no_dlc"):
+            raise Refuse("--dlc-test and --no-dlc contradict each other", 2)
+        try:
+            _dlclabels().apply(plan, opts["dlc_test"], tid, titles, environ, plan.sel["path"], environ.get("NPS5_SCRATCH"))
+        except ValueError as e:
+            raise Refuse(str(e), 2)
     return plan
 
 
@@ -1022,6 +1280,36 @@ def shader_cache_words(tid, environ, app0, adopt=True):
         return out
     except Exception as e:                           # the cache is an optimisation: a run never fails on it
         return [(None, None, "shader cache not used: %s" % (str(e) or type(e).__name__))]
+
+
+PREMAP_FILE = "psm.premap"
+
+
+def premap_path(value, directory):
+    """NPS5_PSM_PREMAP=cache in a profile row -> the per-player list file in this start's Metal cache dir (the windows of earlier
+    sessions, made again while a level loads); any other value (a path, unset) is left as it is -> None."""
+    if value != "cache" or not directory:
+        return None
+    return os.path.join(directory, PREMAP_FILE)
+
+
+def metal_cache_words(tid, environ, directory, app0, make=True):
+    """-> [(key, value, None)] + [(None, None, warning)]: the shader cache of a run on the Metal renderer (renderer.py cache_dir), and the
+    title's pipeline list, which both renderers read. Vulkan's own cache words (journal, driver cache, KosmicKrisp) are not among them."""
+    r = _renderer()
+    out = [(k, v, None) for k, v in r.cache_words(directory)]
+    if make:
+        os.makedirs(os.path.join(directory, "guard"), exist_ok=True)
+    try:
+        here = os.path.dirname(os.path.abspath(__file__))
+        if here not in sys.path:
+            sys.path.insert(0, here)
+        import cache as cachemod
+        words, notes = cachemod.metal_words(tid, environ, directory, app0, make)
+        out += [(k, v, None) for k, v in words] + [(None, None, n) for n in notes]
+    except Exception as e:                           # the list is an optimisation: a run never fails on it
+        out.append((None, None, "pipeline list not used: %s" % (str(e) or type(e).__name__)))
+    return out
 
 
 def command_line(plan, timeout_bin="gtimeout"):
@@ -1329,6 +1617,12 @@ def components(plan):
 
 
 def new_run_json(plan, bininfo, hash16, commits):
+    d = _new_run_json(plan, bininfo, hash16, commits)
+    if plan.runtime == "keel": d["runtime"] = dict(name="keel", library=plan.keel_lib)       # only a keel run says so (scripts/gates/keel_gate.py reads it)
+    return d
+
+
+def _new_run_json(plan, bininfo, hash16, commits):
     return dict(schema=SCHEMA, title=plan.tid, tag=plan.tag, **{"class": plan.cls}, gpu=plan.gpu, scene=plan.scene, until=plan.until,
                 secs=plan.secs, arm=dict(label=plan.arm["label"], env=plan.arm["env"], pieces=plan.arm["pieces"]) if plan.arm["label"] or plan.arm["env"] or plan.arm["pieces"] else None,
                 build=dict(version=bininfo.get("build"), build_id=bininfo.get("build_id")), lineage=plan.sel.get("lineage"),
@@ -1337,7 +1631,7 @@ def new_run_json(plan, bininfo, hash16, commits):
                 components=commits, env={k: plan.env[k] for k in plan.order}, machine=machine_class(),
                 command=command_line(plan) , timings=dict(start=None, end=None, wall_s=None), rc=None, verdict=None,
                 logs=dict(out=os.path.join(plan.run_dir, "run.out"), err=os.path.join(plan.run_dir, "run.err")), warnings=list(plan.warnings),
-                metal_launch=plan.metal_launch)
+                metal_launch=plan.metal_launch, renderer=dict(name=plan.renderer, source=plan.renderer_source, reason=plan.renderer_reason))
 
 
 def validate_run_json(d):
@@ -1376,6 +1670,8 @@ def dry_run_text(plan, bininfo=None):
          "title: %s  tag: %s  class: %s  gpu: %s  scene: %s  until: %s  secs: %s" % (plan.tid, plan.tag, plan.cls, plan.gpu, plan.scene or "-", plan.until or "-", plan.secs),
          "titles file: %s%s" % (plan.titles_path, "" if os.path.isfile(plan.titles_path) else "  (missing: copy titles/example.env; paths below are placeholders)"),
          game_line(plan),
+         "renderer: %s (%s: %s)" % (plan.renderer, plan.renderer_source, plan.renderer_reason),
+         _keelrt().describe(plan.runtime, plan.runtime_where, plan.keel_lib),
          "binary: %s" % plan.sel["path"],
          "  from: %s%s, patches: %s, state: %s" % (plan.sel["source"], " (lineage %s, source %s)" % (plan.sel["lineage"], plan.sel.get("src")) if plan.sel.get("lineage") else "", plan.sel["patches"] or "-", {"ready": "ready", "build": "will be built by nps5 patch on the first run", "missing": "MISSING"}[plan.sel["state"]])]
     if bininfo:
@@ -1386,6 +1682,7 @@ def dry_run_text(plan, bininfo=None):
     o += ["  %s=%s" % (k, plan.env[k]) for k in plan.order]
     o.append("command: cd %s && env -i PATH=/usr/bin:/bin <env above> %s" % (os.path.join(plan.run_dir, "frames"), " ".join(shlex.quote(a) for a in command_line(plan))))
     o += ["usersettings: %s [%s]: will add the absent keys of %s" % (f, sec, " ".join("%s=%s" % x for x in kv)) for f, sec, kv, _ in plan.usersettings]
+    o += ["renderer: " + l for l in plan.renderer_lines]
     o += ["warning: " + w for w in plan.warnings]
     return "\n".join(o) + "\n"
 
@@ -1395,7 +1692,7 @@ def parse_args(argv):
     opts = dict(env=[]); pos = []; i = 0
     VAL = {"--scene": "scene", "--until": "until", "--secs": "secs", "--class": "class", "--tag": "tag", "--gpu": "gpu", "--bin": "bin",
            "--patch": "patch", "--arm": "arm", "--workdir": "workdir", "--save": "save", "--scenery": "scenery", "--scenery-keys": "scenery_keys",
-           "--flowers": "flowers"}
+           "--flowers": "flowers", "--renderer": "renderer", "--runtime": "runtime"}
     while i < len(argv):
         a = argv[i]
         if a in VAL or a == "--env":
@@ -1410,6 +1707,12 @@ def parse_args(argv):
             opts["play"] = True
         elif a in ("--no-dlc", "-no-dlc"):
             opts["no_dlc"] = True
+        elif a == "--dlc-test":      # optional value: "all", or labels (a comma list / a 12+ character label; never the title id)
+            nxt = argv[i + 1] if i + 1 < len(argv) else ""
+            if nxt == "all" or (nxt and not nxt.startswith("-") and ("," in nxt or len(nxt) >= 12)):
+                opts["dlc_test"] = nxt; i += 1
+            else:
+                opts["dlc_test"] = "all"
         elif a.startswith("--"):
             raise Refuse("unknown option %s" % a, 2)
         else:
@@ -1435,7 +1738,7 @@ def verify_loaded(plan, lsof, sleep=time.sleep, tries=45, check=None):
     host = plan.env.get("DYLD_LIBRARY_PATH")
     for _ in range(tries):
         found = lc.mapped_images(lsof())
-        if found.get("libnps5_gpu.dylib") and (not kyty or found.get("kyty_gpu.dylib")):
+        if found.get("libnps5_gpu.dylib") and (not kyty or lc.kyty_images(found)):
             return lc.compare(found, kyty, host)
         sleep(2)
     return []
@@ -1447,15 +1750,19 @@ def watch_run(plan, pr, err_path, environ):
     if environ.get("NPS5_WATCH", "1") == "0" or not hasattr(pr, "poll") or getattr(plan, "play", False):
         return None                                  # --play: a paused game or a dark scene is not a failed test
     w = _watch()
-    src = w.Sources(err_path, plan.run_dir, plan.env.get("KYTY_FRAME_TIMES_LOG"))
+    also = [os.path.join(plan.run_dir, "run.out")] if getattr(plan, "renderer", "") == "metal" and is_prepare_run(plan) else []
+    src = w.Sources(err_path, plan.run_dir, plan.env.get("KYTY_FRAME_TIMES_LOG"), w.dump_cap(plan.env), also)
     def cpu():
-        r = subprocess.run(["ps", "-o", "cputime=", "-p", str(pr.pid)], capture_output=True, text=True).stdout.strip()
-        try: return sum(float(x) * 60 ** i for i, x in enumerate(reversed(r.split(":"))))
-        except ValueError: return None
+        try:                                         # ps is setuid: a sandbox or an MDM profile may forbid it; not knowing CPU time is no failure
+            r = subprocess.run(["ps", "-o", "cputime=", "-p", str(pr.pid)], capture_output=True, text=True).stdout.strip()
+            return sum(float(x) * 60 ** i for i, x in enumerate(reversed(r.split(":"))))
+        except (OSError, ValueError): return None
     pr.cpu_seconds = cpu
     def lsof():
-        kids = subprocess.run(["pgrep", "-P", str(pr.pid)], capture_output=True, text=True).stdout.split() or [str(pr.pid)]
-        return subprocess.run(["lsof", "-n", "-p", ",".join(kids)], capture_output=True, text=True).stdout
+        try:
+            kids = subprocess.run(["pgrep", "-P", str(pr.pid)], capture_output=True, text=True).stdout.split() or [str(pr.pid)]
+            return subprocess.run(["lsof", "-n", "-p", ",".join(kids)], capture_output=True, text=True).stdout
+        except OSError: return ""
     v = w.follow(pr, w.judge_for(plan), src, lsof=lsof, log=lambda m: print("nps5 run: " + m, file=sys.stderr))
     return None if v[0] is None else v
 
@@ -1625,6 +1932,7 @@ def _one_icd_problem(icd):
 def execute(plan, opts, environ, queue_factory=Queue, popen=subprocess.Popen, hasher=sha16, footprint=Footprint):
     """The real run. Returns the exit code. Ticket -> lock -> binary -> run -> manifest verify -> run.json."""
     warn, busy = preflight(plan)
+    for l in plan.renderer_lines: print("nps5 run: " + l, file=sys.stderr)
     for w in plan.warnings:
         if w.startswith(("WARNING", "scenery:")): print("nps5 run: " + w, file=sys.stderr)
     plan.warnings += warn
@@ -1666,7 +1974,7 @@ def execute(plan, opts, environ, queue_factory=Queue, popen=subprocess.Popen, ha
     q = queue_factory(guard, plan.cls, environ.get("NPS5_TITLE_PRIO", "nps5"))
     if not q.acquire():
         print("nps5 run: title lock not acquired in the wait time; exit 75", file=sys.stderr); return 75
-    rj = save = None
+    rj = save = metal = None
     try:
         if plan.sel["state"] == "missing":
             print("nps5 run: binary %s is missing (BUILDING.md, Translate a title)" % plan.sel["path"], file=sys.stderr); return 2
@@ -1688,12 +1996,15 @@ def execute(plan, opts, environ, queue_factory=Queue, popen=subprocess.Popen, ha
                 except OSError as e: gnote = "WARNING: could not link guest_image.bin (%s): %s" % (gsrc, e)
             print("nps5 run: " + gnote, file=sys.stderr); plan.warnings.append(gnote)
         keep_cache_per_hardware(plan.env.get("PS4RECOMP_CACHE_DIR") or os.path.join(plan.workdir, "home", "cache"), environ.get("NPS5_HW_CACHE_KEY"))
+        r = _renderer()                        # how a Metal run ends decides the next start's renderer (renderer.py)
+        session = r.Session(plan.tid, environ["NPS5_SCRATCH"], r.nps5_version(), plan.run_dir, plan.tag).settle(plan.renderer_leftover)
         rj = new_run_json(plan, info, hasher(plan.sel["path"]), components(plan))
         rjp = os.path.join(plan.run_dir, "run.json")
         def save():
             with open(rjp + ".tmp", "w") as f: json.dump(rj, f, indent=1); f.write("\n")
             os.replace(rjp + ".tmp", rjp)
         t0 = time.time(); rj["timings"]["start"] = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t0)); rj["verdict"] = "RUNNING"; save()
+        if plan.renderer == "metal" and plan.runtime != "keel": metal = session.begin()      # a keel run never writes the title's Metal fallback marker
         env = {"PATH": "/usr/bin:/bin"}; env.update(plan.env)
         with open(rj["logs"]["err"], "w") as ef:
             ef.write(config_block(plan)); ef.flush()
@@ -1737,6 +2048,8 @@ def execute(plan, opts, environ, queue_factory=Queue, popen=subprocess.Popen, ha
         elif plan.until and rj["verdict"] == "DONE_FIXED":
             # no watcher verdict: the time ran out (124) or the title exited by itself (0) before the target was seen
             rj["verdict"] = "TIMEOUT" if rc == 124 else "ENDED_EARLY"
+        for l in metal.end(rj["rc"], rj["verdict"]) if metal else []:
+            print("nps5 run: " + l, file=sys.stderr); rj["warnings"].append(l)
         dv = plan.titles.get("DUMP_VERIFY")
         if dv and subprocess.run(shlex.split(dv)).returncode != 0:
             print("!!!!!!!! RUN MODIFIED THE DUMP !!!!!!!!", file=sys.stderr); rj["verdict"] = "DUMP_MODIFIED"; save(); return 99
@@ -1752,6 +2065,8 @@ def execute(plan, opts, environ, queue_factory=Queue, popen=subprocess.Popen, ha
     except BaseException as e:
         if rj is not None and rj.get("verdict") == "RUNNING":       # never leave a run.json that says a dead run is going
             rj["verdict"] = "INTERRUPTED" if isinstance(e, (KeyboardInterrupt, SystemExit)) else "ERROR"
+            for l in metal.end(None, rj["verdict"], interrupted=True) if metal else []:
+                print("nps5 run: " + l, file=sys.stderr); rj["warnings"].append(l)
             rj["warnings"].append("runner stopped: %s" % (str(e) or type(e).__name__))
             rj["timings"]["end"] = time.strftime("%Y-%m-%dT%H:%M:%S")
             try: save()
@@ -1775,7 +2090,7 @@ def refresh_metal_after_run(plan, environ):
     """The Metal rows come from programs.bin, which grows while the title is played: regenerate them once the title has exited (CPU only, bounded). Players only
     (a kyty run on the default cache, not a prepare pass, not a dry run); NPS5_METAL_REFRESH=0 turns it off."""
     try:
-        if is_prepare_run(plan) or plan.gpu != "kyty" or "KYTY_PROGRAM_CACHE_PATH" not in plan.env or str(plan.tag).startswith("cache-"):
+        if is_prepare_run(plan) or plan.gpu != "kyty" or getattr(plan, "renderer", "") == "metal" or "KYTY_PROGRAM_CACHE_PATH" not in plan.env or str(plan.tag).startswith("cache-"):
             return None                      # (the cache-* runs are prepare passes and its warm starts: the prepare owns the Metal step)
         here = os.path.dirname(os.path.abspath(__file__))
         if here not in sys.path:

@@ -1681,6 +1681,39 @@ class T(unittest.TestCase):
         self.assertEqual(cache.ensure_code_store(c, log=logs.append), "kept")
         self.assertTrue(os.path.isfile(cache.unity_store_path(c)))
 
+    def test_code_forms_row_makes_a_store_with_the_second_pixel_form_and_remakes_an_older_one(self):
+        sys.path.insert(0, HERE)
+        import test_unitycode as tu
+        from unitycode import codestore
+        tu.game_files(os.path.join(self.tmp, "app0"))
+        self.set_cache_row(self.UNITYROW); c = self.ctx(); logs = []
+        self.assertEqual(cache.ensure_code_store(c, log=logs.append), "built")
+        plain = codestore.read_codes(cache.unity_store_path(c))
+        self.assertEqual(codestore.stored_forms(cache.unity_store_path(c)), 0)       # negative control: no word, the store as it always was
+        self.put_cache_row(self.UNITYROW + "\tcode_forms=all"); c = self.ctx()
+        self.assertEqual(cache.ensure_code_store(c, log=logs.append), "built")       # the older store lacks the form: made again, not kept
+        full = codestore.read_codes(cache.unity_store_path(c))
+        self.assertEqual(codestore.stored_forms(cache.unity_store_path(c)), codestore.FORM_SECOND_PIXEL)
+        self.assertEqual(len(full), len(plain) + 1); self.assertTrue(set(plain) < set(full))
+        self.assertEqual(open(cache.unity_store_path(c), "rb").read(), open(cache.unity_master_path(c), "rb").read())
+        self.assertEqual(cache.ensure_code_store(c, log=logs.append), "kept")
+        self.put_cache_row(self.UNITYROW); c = self.ctx()                            # the word gone again: a store with more forms stays
+        self.assertEqual(cache.ensure_code_store(c, log=logs.append), "kept")
+
+    def test_merge_of_a_unity_title_keeps_runtime_code(self):
+        rec = os.path.join(self.env["NPS5_SCRATCH"], "cache", "PPSA00001", "rec", "boot"); os.makedirs(rec)
+        for n in ("pipelines", "shaders"): open(os.path.join(rec, "PPSA00001.%s.journal" % n), "w").write("j")
+        calls = []
+        def runner(cmd, env=None, capture=False):
+            calls.append(list(cmd)); return cache.default_runner(cmd, env, capture)
+        rc, _, err = self.run_main(["merge", "PPSA00001"], runner); self.assertEqual(rc, 0, err)
+        ex = next(c for c in calls if "export" in c); self.assertNotIn("--runtime-code", ex)          # negative control: not a unity title
+        self.set_cache_row(self.UNITYROW); c = self.ctx(); os.makedirs(c.dir, exist_ok=True)
+        store = os.path.join(c.dir, "PPSA00001.codestore"); open(store, "w").write("s"); del calls[:]
+        rc, _, err = self.run_main(["merge", "PPSA00001"], runner); self.assertEqual(rc, 0, err)
+        ex = next(c for c in calls if "export" in c)
+        self.assertIn("--runtime-code", ex); self.assertEqual(ex[ex.index("--code-store") + 1], store)
+
     def test_ensure_code_store_without_shaders_is_a_cache_error(self):
         self.set_cache_row(self.UNITYROW); c = self.ctx()
         with self.assertRaises(cache.CacheError):

@@ -18,6 +18,10 @@
 # Scratch for translated code, work dirs, caches, run output, frame dumps (large; outside git checkouts)
 #NPS5_SCRATCH=$NPS5_ROOT/scratch
 
+# Which renderer the Kyty back end draws with: vulkan, metal, or auto = as each title's profile says (docs/renderers.md).
+# RENDERER= in titles/<id>.env says it for one title.
+#NPS5_RENDERER=auto
+
 # Machine limits. Leave unset to derive them from this Mac (scripts/nps5-env.sh):
 #   NPS5_SELF_MEM_LIMIT_MB  = 37/48 of physical RAM (18944 on a 24 GB Mac). Never raise it: it protects the machine.
 #   NPS5_BUILD_JOBS         = 2/5 of the performance cores, 2 to 4 (builds also run at nice 5)

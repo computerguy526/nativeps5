@@ -16,6 +16,8 @@ Layout table (one row per stored compute input info size; an unknown size is lef
 Commands (python3 -I scripts/nps5lib/kyplst.py ...):
     check LIST                      counts; exit 1 when a compute entry's padding would not derive its recorded key
     fix LIST OUT                    write OUT with those bytes repaired (only the shaders section is re-encoded); exit 0
+    metal LIST METAL [OUT]          is METAL (games/<id>/pipelines.metal.kyplst) the list LIST (pipelines.kyplst) with the Metal renderer's own
+                                    entries added? exit 1: LIST has changed since. With OUT: write that (OUT may be METAL itself)
 Reads and writes hashes, keys and input infos only (the list holds no game code). Needs the zstd tool (or Python 3.14).
 Exit: 0 ok, 1 dirty (check), 2 usage / unreadable input."""
 import os, struct, subprocess, sys, tempfile
@@ -333,6 +335,37 @@ def fix(path, out_path):
     return st
 
 
+SECTION_PERMUTATIONS, SECTION_METAL = 4, 1000
+
+
+def _extends(longer, shorter):
+    """One permutations section has the entries of another, in front, and none or more behind them."""
+    return len(longer) >= len(shorter) >= 4 and longer[4:len(shorter)] == shorter[4:]
+
+
+def metal_behind(data, metal):
+    """-> [why the Metal list `metal` is not the list `data` with the Metal renderer's own entries added]; [] = it is."""
+    a, b = ({s["id"]: s["raw"] for s in read_sections(x)[1]} for x in (data, metal))
+    out = ["section %d is missing" % i for i in a if i not in b]
+    for i in a:
+        if i in b and b[i] != a[i] and not (i == SECTION_PERMUTATIONS and _extends(b[i], a[i])):
+            out.append("section %d is another" % i)
+    out += ["section %d is not in the list" % i for i in b if i not in a and i != SECTION_METAL]
+    return out + ([] if SECTION_METAL in b else ["it has no entries of the Metal renderer"])
+
+
+def metal_merge(data, metal):
+    """The list `data` with the Metal entries of the list `metal` -> bytes. The shader forms that only those need stay as long as the forms
+    of `data` are the ones they were added to (else they are lost, and a harvest of Metal sessions finds them again)."""
+    version, secs = read_sections(data)
+    old = {s["id"]: s for s in read_sections(metal)[1]}
+    if SECTION_METAL not in old:
+        raise FormatError("the second list has no entries of the Metal renderer")
+    secs = [old[s["id"]] if s["id"] == SECTION_PERMUTATIONS and SECTION_PERMUTATIONS in old and _extends(old[s["id"]]["raw"], s["raw"]) else s
+            for s in secs if s["id"] != SECTION_METAL]
+    return write_sections(version, secs + [old[SECTION_METAL]])
+
+
 def _line(st):
     return "compute %(compute)d: clean %(clean)d, padding to repair %(repaired)d, artefact keys %(artefact)d, unknown layout %(unknown_layout)d" % st
 
@@ -346,6 +379,18 @@ def main(argv):
         if len(argv) == 3 and argv[0] == "fix":
             st = fix(argv[1], argv[2])
             print("kyplst: repaired %d compute input infos -> %s (%s)" % (st["repaired"], argv[2], _line(st)))
+            return 0
+        if len(argv) in (3, 4) and argv[0] == "metal":
+            lst, metal = (open(x, "rb").read() for x in argv[1:3])
+            why = metal_behind(lst, metal)
+            if len(argv) == 3:
+                print("kyplst: %s: %s" % (argv[2], "ok" if not why else "behind %s: %s" % (argv[1], "; ".join(why))))
+                return 1 if why else 0
+            out = metal_merge(lst, metal)
+            with open(argv[3] + ".tmp", "wb") as f:
+                f.write(out)
+            os.replace(argv[3] + ".tmp", argv[3])
+            print("kyplst: wrote %s; it needs a new .verified (scripts/verify-pipeline-list.sh)" % argv[3])
             return 0
     except (OSError, FormatError) as e:
         print("kyplst: %s" % e, file=sys.stderr)

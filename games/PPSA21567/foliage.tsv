@@ -3,7 +3,8 @@
 # still rows: wind vertex programs and the const-buffer byte offsets STILL pins (wind time of this and the previous frame).
 # fast rows: nostore = the program's feedback atomic (its result is never read) is left out at FAST level 1,
 # the profile default (KYTY_FOLIAGE_START=still=0,fast=1). The export word aliases act only at level 2 and only under STILL.
-# 54 still rows. The 12 nostore rows are every wind vertex program with the atomic in the 61 level captures.
+# steps rows: the const-buffer byte offsets of the wind loop's step count and of the wind factor (Kyty KYTY_WIND_STEPS, off unless set).
+# 54 still rows, 54 steps rows. The 12 nostore rows are every wind vertex program with the atomic in the 61 level captures.
 still	*	02a7b585424acbce	-	196,200
 still	*	02d3a2a20b20f497	-	196,200
 still	*	0434b84744af35fd	-	196,200
@@ -77,3 +78,57 @@ fast	*	da1eb600927a5d42	-	1w=0x,2x=0y,2y=0z
 fast	*	dc05b1133cc9eba8	-	nostore,1w=0x,2x=0y,2y=0z
 fast	*	e4435856abb12773	-	nostore,1w=0x,2x=0y,2y=0z
 fast	*	eff78c3b836763ed	-	1w=0x,2x=0y,2y=0z
+steps	*	02a7b585424acbce	-	92	80
+steps	*	02d3a2a20b20f497	-	92	80
+steps	*	0434b84744af35fd	-	92	80
+steps	*	0cc6bfd977a41c9f	-	92	80
+steps	*	10ccb6db19b23242	-	92	80
+steps	*	1366a5a25569e651	-	92	80
+steps	*	16d327bf8a9fa8f7	-	92	80
+steps	*	25fde1808610e1d1	-	56	48
+steps	*	335437d689963202	-	92	80
+steps	*	3a12b9a535b6126a	-	92	80
+steps	*	3f4ade30dbfc6e0e	-	92	80
+steps	*	4f22f999a876bb89	-	92	80
+steps	*	5107394443bd7e8a	-	92	80
+steps	*	54c6592a0c317265	-	92	80
+steps	*	56e815e3e50fb3d0	-	92	80
+steps	*	5c11550e985179f9	-	92	80
+steps	*	5d19bd625018ebcb	-	92	80
+steps	*	645af3d9979cc702	-	92	80
+steps	*	675c48355a9ded25	-	92	80
+steps	*	67e85597375300ce	-	92	80
+steps	*	6be99bcc20b865ee	-	92	80
+steps	*	6c91cb5083103bc1	-	92	80
+steps	*	726af89a0bd907cf	-	92	80
+steps	*	7430aed9bfb83425	-	56	48
+steps	*	7c5921c705e23c93	-	92	80
+steps	*	8014e1fb3fc9b872	-	92	80
+steps	*	8333117ace4082ce	-	92	80
+steps	*	8521fc28108ecc1d	-	92	80
+steps	*	8abb56912b8288da	-	92	80
+steps	*	8ea215b7a849c9a9	-	92	80
+steps	*	91201b4066b2954e	-	92	80
+steps	*	92d274bbade9fe0a	-	92	80
+steps	*	977341379220c149	-	56	48
+steps	*	99fc7a068726c9b6	-	92	80
+steps	*	9a9ef8365040f4d7	-	92	80
+steps	*	a2f418eb623b22bf	-	92	80
+steps	*	a93d2973527d02e9	-	92	80
+steps	*	b4a79c58f4dca2f8	-	56	48
+steps	*	b9b8ac8b7d2c3956	-	92	80
+steps	*	bae9b280916a8598	-	92	80
+steps	*	bbae5f950ef2df8e	-	92	80
+steps	*	bdced4877bc49b0b	-	92	80
+steps	*	c2a6b8e28f52cbbf	-	92	80
+steps	*	c82b4f066f235615	-	92	80
+steps	*	d03c46f15e62eb35	-	92	80
+steps	*	d3ae8473533c1488	-	92	80
+steps	*	da1eb600927a5d42	-	92	80
+steps	*	dc05b1133cc9eba8	-	92	80
+steps	*	e4435856abb12773	-	92	80
+steps	*	e5fb40c9ce02d593	-	92	80
+steps	*	e6d11bb2d0c59a4a	-	92	80
+steps	*	eff78c3b836763ed	-	92	80
+steps	*	f5d5a9a4fc56cad1	-	92	80
+steps	*	fa8a625737826062	-	92	80
