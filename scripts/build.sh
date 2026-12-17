@@ -80,7 +80,7 @@ metal_lib() {
   fi
   [ -n "$why" ] || { echo "built: $NPS5_KYTY_DIR/$lib (the Metal renderer, docs/renderers.md)"; return 0; }
   [ ! -f "$lib" ] || mv -f "$lib" "$lib.old"     # an older one is never left beside a newer Vulkan library
-  echo "build: NO METAL RENDERER: $why. The Vulkan renderer is built, and every title runs with it." >&2
+  echo "build: NO METAL RENDERER: $why. v2.0 has no other renderer to fall back to (nps5 run <id> --dry-run says what a start will use)." >&2
   return 1
 }
 metal() {

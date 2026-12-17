@@ -103,7 +103,7 @@ preset in `titles/kyty-preset.env`: the code defaults are the slow path.
 
 The same step then builds the Metal renderer's library, `../kyty/build-arm64/kyty_gpu_psm.dylib`
 ([docs/renderers.md](docs/renderers.md)). Where that does not build, the step still succeeds, its last line starts with
-`build: NO METAL RENDERER` and says why, and every title runs with Vulkan. `NPS5_BUILD_METAL=0` leaves it out;
+`build: NO METAL RENDERER` and says why; v2.0 has no other renderer to fall back to (`scripts/nps5 run <TITLE ID> --dry-run` says what a start will use). `NPS5_BUILD_METAL=0` leaves it out;
 `scripts/build.sh metal` builds only it and fails when it cannot.
 
 Then the Keel library, the GPU runtime every title starts on by default since v2.0 ([docs/runtime-keel.md](docs/runtime-keel.md)):

@@ -58,7 +58,7 @@ class Build(unittest.TestCase):
     def says_no_metal(self, r, *words):
         lines = [l for l in (r.stdout + r.stderr).splitlines() if "NO METAL RENDERER" in l]
         self.assertEqual(len(lines), 1, r.stdout + r.stderr)
-        self.assertIn("The Vulkan renderer is built", lines[0])
+        self.assertIn("v2.0 has no other renderer", lines[0])
         for w in words: self.assertIn(w, lines[0])
         self.assertEqual(r.stderr.strip().splitlines()[-1], lines[0])          # the last thing said
 
