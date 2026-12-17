@@ -9,6 +9,7 @@ pinned commits are in [components.lock](components.lock).
 
 - **Runs on 16 GB Macs.** ASTRO BOT plays its first level at 48.8 fps average (1 % low 32.4) on a 16 GB M6; v1.5.2 did not fit in 16 GB at all. Other games are not tested on 16 GB yet.
 - **About 30 % faster, with much steadier frames.** Same ASTRO BOT route, no recording: average fps up 38 % on an M4 Pro (33.3 → 46.1) and 21 % on an M5 Pro (43.7 → 52.8); 1 % lows up 50 % on the M5 Pro (23.9 → 35.9) and nearly 3× on the M4 Pro (9.5 → 28.0).
+- **About 30 % less memory.** Same ASTRO BOT route on an M4 Pro: v2.0 levels off at about 10 GB, v1.5.2 climbs to about 14 GB (peak physical footprint, one run each, sampled every 2 s).
 - **Native Metal renderer.** Every game draws through Metal directly; the Vulkan and KosmicKrisp layers are gone.
 - **New Mac-native runtime with its own command processor (Keel)**, built for Apple silicon in place of the old emulator back end.
 - **New, faster Mac-native controller code.** Pad, motion and touch are passed on the moment they happen: typical input delay 8.3 → 4.8 ms, worst-case (p99) 23.7 → 16.1 ms.
