@@ -46,8 +46,6 @@ SKIP_KEYS = {
     "NPS5_AUDIO_NULL", "NPS5_RUN_TAG", "NPS5_RUN_CLASS", "NPS5_TITLE_RUN", "NPS5_PERF", "NPS5_KYTY_STATS",
     "KYTY_CP_PASS_STATS", "KYTY_CP_GAP_STATS", "KK_COMPILE_STATS", "KYTY_DUMP_FRAMES", "KYTY_DUMP_FRAMES_EVERY",
     "KYTY_DUMP_DIR", "NPS5_VPAD_SCRIPT", "KYTY_VPAD_RECORD", "KYTY_SCENE_KEYS_SCRIPT",
-    # game data derived from the dump (a patched copy of level files): not put into a bundle
-    "NPS5_OVERLAY_DIR",
 }
 
 # Machine-specific, or written by `nps5 build` itself with paths inside the bundle.
@@ -74,6 +72,10 @@ CACHE_KEYS = (
 # Small support files of the title: copied into Contents/Resources/<name>.
 RESOURCE_KEYS = {"KYTY_FAST_MATH_DENY": "fast-math-deny.txt", "KYTY_PIPELINE_LIST": "pipelines.kyplst",
                  "KYTY_FOLIAGE_FILE": "foliage.tsv", "NPS5_PKGFSD": "nps5-pkgfsd"}
+# The level fixes `nps5 run` composes (scripts/nps5lib/scenery.py): one folder of patched level files made from the player's own
+# dump. It is copied (links followed) into the player's own local .app, Contents/Resources/overlay; never into a repo or release.
+OVERLAY_KEY = "NPS5_OVERLAY_DIR"
+OVERLAY_NAME = "overlay"
 # Resources that are programs: signed on their own (a bundle signature does not cover loose executables).
 EXECUTABLE_RESOURCES = {"nps5-pkgfsd"}
 # Files and folders inside the Metal renderer's cache folder (NPS5_PSM_CACHE_DIR): they follow it into the seed.
@@ -124,6 +126,11 @@ def rewrite_env(
             out[key] = "${SUPPORT}/pkgidx"
         elif key in PSM_INSIDE_KEYS and psm_dir and value.startswith(psm_dir + "/"):
             out[key] = "${SUPPORT}/kyty-cache/" + seed + os.path.basename(psm_dir) + value[len(psm_dir):]
+        elif key == OVERLAY_KEY:
+            if os.path.isdir(value):
+                resources.append((value, OVERLAY_NAME))
+                out[key] = "${CONTENTS}/Resources/" + OVERLAY_NAME
+            # a folder that is not there (not generated yet): left out, the app starts without level fixes (pack() says so)
         elif key in RESOURCE_KEYS and os.path.isfile(value):
             resources.append((value, RESOURCE_KEYS[key]))
             out[key] = "${CONTENTS}/Resources/" + RESOURCE_KEYS[key]
@@ -298,8 +305,33 @@ def support_dir(title_id: str, support: str = "") -> str:
 LAUNCHER_LINES_DEFAULT = 256     # ps5recomp pkg/pack/assets/launcher.c: char lines[256][1536]; lines beyond it are silently dropped
 
 
+def copy_overlay(src: str, dst: str) -> int:
+    """Copies the overlay folder into the .app with links followed (a merged overlay is made of symlinks into the scratch folder), without
+    hidden files and the .meta.json of the generator. -> number of files. Raises SystemExit when a link is dangling or nothing was copied."""
+    n = 0
+    for root, dirs, files in os.walk(src, followlinks=True):
+        dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+        for f in sorted(files):
+            if f.startswith(".") or f.endswith(".meta.json"):
+                continue
+            from_ = os.path.join(root, f)
+            if not os.path.isfile(from_):
+                raise SystemExit(f"overlay {src}: {from_} is a dangling link")
+            to = os.path.join(dst, os.path.relpath(from_, src))
+            os.makedirs(os.path.dirname(to), exist_ok=True)
+            shutil.copy2(from_, to)
+            n += 1
+    if not n:
+        raise SystemExit(f"overlay {src} holds no files")
+    return n
+
+
 def launcher_line_cap(launcher_c: str) -> int:
-    """The number of launch.env lines the launcher source reads (`char lines[N][...]`), the default when it cannot be told."""
+    """The number of launch.env lines the launcher source reads (`char lines[N][...]`, or `lines[MAX_ENV_LINES]` with the enum), the default
+    when it cannot be told."""
+    m = re.search(r"MAX_ENV_LINES\s*=\s*(\d+)", launcher_c)
+    if m:
+        return int(m.group(1))
     m = re.search(r"char\s+lines\[(\d+)\]\[\d+\]", launcher_c)
     return int(m.group(1)) if m else LAUNCHER_LINES_DEFAULT
 
@@ -368,7 +400,13 @@ def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: 
     if bad:
         raise SystemExit(f"{app}: the .app does not carry the composed environment:\n  " + "\n  ".join(bad))
     res = os.path.join(app, "Contents", "Resources")
+    if OVERLAY_KEY in plan.env and OVERLAY_KEY not in env:
+        print(f"WARNING: the level fixes ({plan.env[OVERLAY_KEY]}) are not generated yet: the app gets none. Run the game once (./play) first.",
+              file=sys.stderr)
     for src, name in resources:
+        if os.path.isdir(src):
+            copy_overlay(src, os.path.join(res, name))
+            continue
         shutil.copy2(src, os.path.join(res, name))
         if name in EXECUTABLE_RESOURCES:
             subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", os.path.join(res, name)], check=True)

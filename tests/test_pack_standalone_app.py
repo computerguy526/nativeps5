@@ -77,6 +77,36 @@ class Rewrite(unittest.TestCase):
                   "PS4RECOMP_DATA_DIR", "DYLD_LIBRARY_PATH", "VK_DRIVER_FILES", "NPS5_KYTY_GPU_LIB", "NPS5_GPU"):
             self.assertNotIn(k, out)
 
+    def test_overlay_becomes_a_resource_when_it_exists(self):
+        with tempfile.TemporaryDirectory() as d:
+            e = self.env(NPS5_OVERLAY_DIR=d)
+            out, _, res = P.rewrite_env(e)
+            self.assertEqual(out["NPS5_OVERLAY_DIR"], "${CONTENTS}/Resources/overlay")
+            self.assertIn((d, "overlay"), res)
+        out, _, res = P.rewrite_env(self.env(NPS5_OVERLAY_DIR="/srv/user/not-generated"))
+        self.assertNotIn("NPS5_OVERLAY_DIR", out)
+        self.assertEqual([r for r in res if r[1] == "overlay"], [])
+
+    def test_copy_overlay_follows_links_and_skips_meta(self):
+        with tempfile.TemporaryDirectory() as d:
+            gen, merged, dst = (os.path.join(d, x) for x in ("gen", "merged", "dst"))
+            os.makedirs(os.path.join(gen, "data/prein"))
+            os.makedirs(os.path.join(merged, "data/prein"))
+            with open(os.path.join(gen, "data/prein/a.lvx"), "w") as f:
+                f.write("A")
+            os.symlink(os.path.join(gen, "data/prein/a.lvx"), os.path.join(merged, "data/prein/a.lvx"))
+            open(os.path.join(merged, "x.meta.json"), "w").close()
+            self.assertEqual(P.copy_overlay(merged, dst), 1)
+            p = os.path.join(dst, "data/prein/a.lvx")
+            self.assertFalse(os.path.islink(p))
+            with open(p) as fh:
+                self.assertEqual(fh.read(), "A")
+            os.symlink(os.path.join(d, "gone"), os.path.join(merged, "dangling"))
+            with self.assertRaises(SystemExit):
+                P.copy_overlay(merged, os.path.join(d, "dst2"))
+            with self.assertRaises(SystemExit):
+                P.copy_overlay(gen + "/data/none", os.path.join(d, "dst3"))
+
     def test_an_unknown_absolute_path_fails_and_is_named(self):
         with self.assertRaises(SystemExit) as cm:
             P.rewrite_env(self.env(KYTY_NEW_FILE="/srv/user/new.txt", KYTY_OTHER="a:/srv/x/y"))
@@ -249,6 +279,7 @@ class KeelRuntime(unittest.TestCase):
     def test_launcher_line_cap(self):
         self.assertEqual(P.launcher_line_cap("char lines[256][1536]; int nl = 0;"), 256)
         self.assertEqual(P.launcher_line_cap("char lines[512][1536];"), 512)
+        self.assertEqual(P.launcher_line_cap("enum { MAX_ENV_LINES = 1024 };\n static char lines[MAX_ENV_LINES][1536];"), 1024)
         self.assertEqual(P.launcher_line_cap("nothing"), 256)
         text = "# c\n" + "".join(f"K{i}=1\n" for i in range(257))
         self.assertIn("257 lines", P.line_cap_problem(text, 256))
