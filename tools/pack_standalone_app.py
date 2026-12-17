@@ -33,7 +33,11 @@ env_cap (launch.env longer than the launcher reads), sign_failed.
 
 --json contract (front ends depend on it exactly): stdout is ONE line, progress goes to stderr. Success, exit 0:
   {"ok":true,"app":"<abs path>","title":"<id>","name":"<game name>","runtime":"keel","libs":{"keel_gpu":"<sha256-12>","libnps5_gpu":"<sha256-12>"},
-   "profile_sha":"<sha256-12 of the composed env>","warnings":[...]}
+   "profile_sha":"<sha256-12 of games/<id>/game.tsv>","warnings":[...]}
+libs.* are the first 12 hex of the SHA-256 of the SOURCE files (the Kyty/Keel library of the composed plan, NPS5_KYTY_GPU_LIB, and
+libnps5_gpu.dylib of the AnyPS5 build in DYLD_LIBRARY_PATH), not of the re-signed copies in Contents/Frameworks.
+The game's places are recorded in Contents/Resources/launch.env: PS4_APP_DIR (stub/dump folder, ${SUPPORT} form for a package),
+NPS5_APP0_DIR (same) and NPS5_PKG (the package as packed; absent for a dump folder). There is no NPS5_GAME key.
 Refusal, exit 1: {"ok":false,"title":"<id>","error":"<code>","message":"<plain words>"}  (code as listed above).
 The app goes to --to (default ~/Applications/nativeps5/). See docs/standalone-app.md.
 
@@ -389,13 +393,18 @@ def sha12(path: str) -> str:
     return kyty_fingerprint(path)
 
 
-def profile_sha(env: dict[str, str]) -> str:
-    """12 hex of the composed environment (after the rewrite, without the lines that name this Mac's game place)."""
-    h = hashlib.sha256()
-    for k in sorted(env):
-        if k not in LATE_KEYS:
-            h.update(f"{k}={env[k]}\n".encode())
-    return h.hexdigest()[:12]
+def profile_sha(title_id: str, repo: str = REPO) -> str:
+    """12 hex of the SHA-256 of the title's profile file, games/<id>/game.tsv ("" when there is none): changes when the profile changes."""
+    return sha12(os.path.join(repo, "games", title_id, "game.tsv"))
+
+
+def anyps5_gpu_source(plan_env: dict[str, str]) -> str:
+    """The libnps5_gpu.dylib that `nps5 build` bundles (the first folder of the composed DYLD_LIBRARY_PATH that holds it)."""
+    for d in plan_env.get("DYLD_LIBRARY_PATH", "").split(":"):
+        f = os.path.join(d, "libnps5_gpu.dylib")
+        if d and os.path.isfile(f):
+            return f
+    return ""
 
 
 def success_json(app: str, title: str, name: str, runtime: str, keel_gpu: str, libnps5_gpu: str, psha: str, warnings: list[str]) -> str:
@@ -641,8 +650,8 @@ def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: 
         raise Refusal("sign_failed", f"sealing or signing {app} failed ({' '.join(e.cmd[:2])}, exit {e.returncode})")
     print(f"Ready: {app}", file=sys.stderr if quiet else sys.stdout)
     return {"app": app, "title": title_id, "name": name, "runtime": runtime,
-            "keel_gpu": sha12(kyty_lib), "libnps5_gpu": sha12(os.path.join(app, "Contents", "Frameworks", "libnps5_gpu.dylib")),
-            "profile_sha": profile_sha(env), "warnings": warnings}
+            "keel_gpu": sha12(kyty_lib), "libnps5_gpu": sha12(anyps5_gpu_source(plan.env)),
+            "profile_sha": profile_sha(title_id), "warnings": warnings}
 
 
 DEFAULT_TO = "~/Applications/nativeps5"

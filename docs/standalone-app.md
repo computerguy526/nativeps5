@@ -36,7 +36,7 @@ With `--json` stdout is one line (progress goes to stderr); exit 0 means `ok`.
 
 ```
 {"ok":true,"app":"<abs path>","title":"<id>","name":"<game name>","runtime":"keel",
- "libs":{"keel_gpu":"<sha256-12>","libnps5_gpu":"<sha256-12>"},"profile_sha":"<sha256-12 of the composed env>","warnings":[...]}
+ "libs":{"keel_gpu":"<sha256-12>","libnps5_gpu":"<sha256-12>"},"profile_sha":"<sha256-12 of games/<id>/game.tsv>","warnings":[...]}
 {"ok":false,"title":"<id>","error":"<code>","message":"<plain words>"}
 ```
 
@@ -49,8 +49,9 @@ With `--json` stdout is one line (progress goes to stderr); exit 0 means `ok`.
 | `env_cap` | `launch.env` has more lines than the launcher reads (1024) | rebuild nps5 from a ps5recomp with the cap fix |
 | `sign_failed` | sealing or signing the bundle failed | see stderr |
 
-`profile_sha` changes when the profile, runtime or title environment change (front ends use it to flag an app as stale);
-the stored game place does not count.
+`libs.*` are hashes (first 12 hex of SHA-256) of the source libraries, not of the re-signed copies in the app; `profile_sha` is
+the hash of the title profile `games/<id>/game.tsv` (front ends use both to flag an app as stale). The game places are recorded
+in `Contents/Resources/launch.env` as `PS4_APP_DIR`, `NPS5_APP0_DIR` and `NPS5_PKG` (no `NPS5_GAME` key).
 
 ## Runtime line
 

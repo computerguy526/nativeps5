@@ -348,12 +348,23 @@ class Refusals(unittest.TestCase):
         self.assertEqual((line["ok"], line["error"], line["title"]), (False, "game_missing", "PPSA00009"))
         self.assertEqual(len(r.stdout.strip().splitlines()), 1)
 
-    def test_profile_sha_ignores_the_game_place(self):
-        a = {"A": "1", "NPS5_PKG": "/x.pkg", "NPS5_HOOK_NEED": "/x.pkg:y"}
-        b = {"A": "1", "NPS5_PKG": "/other.pkg", "NPS5_HOOK_NEED": "/other.pkg:y"}
-        self.assertEqual(P.profile_sha(a), P.profile_sha(b))
-        self.assertNotEqual(P.profile_sha(a), P.profile_sha({"A": "2"}))
-        self.assertEqual(len(P.profile_sha(a)), 12)
+    def test_profile_sha_is_the_game_tsv_hash(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "games", "PPSA00000"))
+            self.assertEqual(P.profile_sha("PPSA00000", d), "")
+            f = os.path.join(d, "games", "PPSA00000", "game.tsv")
+            open(f, "w").write("a\n")
+            a = P.profile_sha("PPSA00000", d)
+            self.assertEqual(len(a), 12)
+            self.assertEqual(a, P.sha12(f))
+            open(f, "w").write("b\n")
+            self.assertNotEqual(a, P.profile_sha("PPSA00000", d))
+
+    def test_libnps5_gpu_source_is_the_dyld_folder_copy(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, "libnps5_gpu.dylib"), "w").write("x")
+            self.assertEqual(P.anyps5_gpu_source({"DYLD_LIBRARY_PATH": "/nope:" + d}), os.path.join(d, "libnps5_gpu.dylib"))
+            self.assertEqual(P.anyps5_gpu_source({}), "")
 
 
 class Portable(unittest.TestCase):
