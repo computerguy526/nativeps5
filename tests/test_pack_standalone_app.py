@@ -2,6 +2,10 @@
 """Tests of tools/pack_standalone_app.py: the composed environment is rewritten, checked and written without anything of this machine in it,
 and the tool offers no way to move or embed the game dump. Synthetic environments only; no title, no build, no GPU."""
 import importlib.util, os, subprocess, sys, tempfile, unittest
+from io import StringIO
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -365,6 +369,94 @@ class Refusals(unittest.TestCase):
             open(os.path.join(d, "libnps5_gpu.dylib"), "w").write("x")
             self.assertEqual(P.anyps5_gpu_source({"DYLD_LIBRARY_PATH": "/nope:" + d}), os.path.join(d, "libnps5_gpu.dylib"))
             self.assertEqual(P.anyps5_gpu_source({}), "")
+
+
+class Fingerprint(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.lib = self.root / "keel_gpu.dylib"
+        self.anyps5 = self.root / "libnps5_gpu.dylib"
+        self.lib.write_bytes(b"keel")
+        self.anyps5.write_bytes(b"anyps5")
+        profile = self.root / "games/PPSA00000/game.tsv"
+        profile.parent.mkdir(parents=True)
+        profile.write_bytes(b"profile")
+        env = {"NPS5_KYTY_GPU_LIB": str(self.lib), "DYLD_LIBRARY_PATH": tmp.name}
+        plan = SimpleNamespace(gpu="kyty", env=env)
+        self.environ = {"NPS5_RECOMP_DIR": tmp.name}
+        self.enterContext(patch.object(P, "_resolve_env", return_value=self.environ))
+        self.compose = self.enterContext(patch.object(P, "_compose", return_value=plan))
+        profile_sha = P.profile_sha
+        self.enterContext(patch.object(P, "profile_sha", side_effect=lambda title: profile_sha(title, tmp.name)))
+
+    def cli(self, *args, status=0):
+        import json
+        with patch.object(sys, "argv", ["pack", "--fingerprint", "--json", *args]), patch.object(sys, "stdout", new=StringIO()) as out, \
+                patch.object(P, "pack") as pack, patch.object(P, "_run") as run:
+            self.assertEqual(P.main(), status)
+            pack.assert_not_called()
+            run.assert_not_called()
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+        return json.loads(out.getvalue())
+
+    def test_title_only_matches_pack(self):
+        line = self.cli("--title", "PPSA00000")
+        self.compose.assert_called_once_with("PPSA00000", self.environ, "keel")
+        self.assertEqual(line, {"ok": True, "title": "PPSA00000", "runtime": "keel",
+                                "libs": {"keel_gpu": P.sha12(self.lib), "libnps5_gpu": P.sha12(self.anyps5)},
+                                "profile_sha": P.sha12(self.root / "games/PPSA00000/game.tsv")})
+
+        # A synthetic build result. No build, copy or signing commands.
+        launcher = self.root / "pkg/pack/assets/launcher.c"
+        launcher.parent.mkdir(parents=True)
+        launcher.write_text("NPS5_LAUNCH_HOOK")
+        res = self.root / "Contents/Resources"
+        res.mkdir(parents=True)
+        (res / "launch.env").touch()
+        (res / P.HOOK_NAME).touch()
+        with patch.multiple(P, NPS5_BIN=str(launcher), HOOK_SUPPORT_FILES=(), prepared_problem=lambda *_: "",
+                            rewrite_env=lambda *_: ({}, [], []), _find_app=lambda *_: str(self.root),
+                            bundle_problems=lambda *_: [], _run=lambda *_args, **_kw: None):
+            packed = P.pack(str(self.root), 1, title="PPSA00000", support=str(self.root), to=str(self.root))
+        for key in ("title", "runtime", "profile_sha"):
+            self.assertEqual(line[key], packed[key])
+        self.assertEqual(line["libs"], {key: packed[key] for key in ("keel_gpu", "libnps5_gpu")})
+
+    def test_game_supplies_title(self):
+        pkg = self.root / "PPSA00001.pkg"
+        pkg.touch()
+        line = self.cli("--runtime", "kyty", str(pkg))
+        self.assertEqual((line["title"], line["runtime"]), ("PPSA00001", "kyty"))
+        self.compose.assert_called_once_with("PPSA00001", self.environ, "kyty")
+
+    def test_readable_line(self):
+        with patch.object(sys, "argv", ["pack", "--fingerprint", "--title", "PPSA00000"]), patch.object(sys, "stdout", new=StringIO()) as out:
+            self.assertEqual(P.main(), 0)
+        self.assertEqual(len(out.getvalue().splitlines()), 1)
+        for word in ("PPSA00000", "keel", P.sha12(self.lib), P.sha12(self.anyps5), P.profile_sha("PPSA00000")):
+            self.assertIn(word, out.getvalue())
+
+    def test_compose_refusal(self):
+        self.compose.side_effect = SystemExit("no runtime")
+        line = self.cli("--title", "PPSA00000", status=1)
+        self.assertEqual(line["error"], "not_built")
+        self.assertIn("no runtime", line["message"])
+
+    def test_missing_library(self):
+        for lib in (self.anyps5, self.lib):
+            with self.subTest(lib=lib.name):
+                data = lib.read_bytes()
+                lib.unlink()
+                line = self.cli("--title", "PPSA00000", status=1)
+                lib.write_bytes(data)
+                self.assertEqual((line["ok"], line["title"], line["error"]), (False, "PPSA00000", "not_built"))
+
+    def test_missing_id(self):
+        self.assertEqual(self.cli(status=1), {"ok": False, "title": "", "error": "game_missing",
+                                              "message": "give --title or the game"})
+        self.compose.assert_not_called()
 
 
 class Portable(unittest.TestCase):

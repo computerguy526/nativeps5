@@ -34,6 +34,9 @@ env_cap (launch.env longer than the launcher reads), sign_failed.
 --json contract (front ends depend on it exactly): stdout is ONE line, progress goes to stderr. Success, exit 0:
   {"ok":true,"app":"<abs path>","title":"<id>","name":"<game name>","runtime":"keel","libs":{"keel_gpu":"<sha256-12>","libnps5_gpu":"<sha256-12>"},
    "profile_sha":"<sha256-12 of games/<id>/game.tsv>","warnings":[...]}
+--fingerprint composes and checks the runtime without building, copying or signing. With --title it needs no game.
+Its --json success line contains just the corresponding pack fields:
+  {"ok":true,"title":"<id>","runtime":"keel","libs":{"keel_gpu":"<sha256-12>","libnps5_gpu":"<sha256-12>"},"profile_sha":"<sha256-12>"}
 libs.* are the first 12 hex of the SHA-256 of the SOURCE files (the Kyty/Keel library of the composed plan, NPS5_KYTY_GPU_LIB, and
 libnps5_gpu.dylib of the AnyPS5 build in DYLD_LIBRARY_PATH), not of the re-signed copies in Contents/Frameworks.
 The game's places are recorded in Contents/Resources/launch.env: PS4_APP_DIR (stub/dump folder, ${SUPPORT} form for a package),
@@ -43,6 +46,7 @@ The app goes to --to (default ~/Applications/nativeps5/). See docs/standalone-ap
 
 Usage:
   python3 tools/pack_standalone_app.py <PKG_OR_DUMP_DIR> [--title PPSA12345] [--runtime keel|kyty] [--to DIR] [--json] [-j 4]
+  python3 tools/pack_standalone_app.py --fingerprint [--json] [--title PPSA12345] [--runtime keel|kyty] [<PKG_OR_DUMP_DIR>]
 """
 from __future__ import annotations
 
@@ -57,6 +61,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from contextlib import redirect_stdout
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NPS5_BIN = os.path.join(REPO, "scripts", "nps5")
@@ -407,10 +412,19 @@ def anyps5_gpu_source(plan_env: dict[str, str]) -> str:
     return ""
 
 
+def _source_hashes(title_id: str, kyty_lib: str, plan_env: dict[str, str]) -> dict:
+    return {"keel_gpu": sha12(kyty_lib),
+            "libnps5_gpu": sha12(anyps5_gpu_source(plan_env)), "profile_sha": profile_sha(title_id)}
+
+
+def _json_hashes(keel_gpu: str, libnps5_gpu: str, profile_sha: str) -> dict:
+    return {"libs": {"keel_gpu": keel_gpu, "libnps5_gpu": libnps5_gpu}, "profile_sha": profile_sha}
+
+
 def success_json(app: str, title: str, name: str, runtime: str, keel_gpu: str, libnps5_gpu: str, psha: str, warnings: list[str]) -> str:
     """The one line of `--json` on success (front ends read exactly these keys)."""
     return json.dumps({"ok": True, "app": app, "title": title, "name": name, "runtime": runtime,
-                       "libs": {"keel_gpu": keel_gpu, "libnps5_gpu": libnps5_gpu}, "profile_sha": psha, "warnings": warnings},
+                       **_json_hashes(keel_gpu, libnps5_gpu, psha), "warnings": warnings},
                       separators=(",", ":"))
 
 
@@ -513,9 +527,30 @@ def _run(cmd: list[str], quiet: bool, **kw) -> None:
     subprocess.run(cmd, check=True, **kw)
 
 
+def _runtime_plan(title_id: str, runtime: str):
+    try:
+        environ = _resolve_env()
+        plan = _compose(title_id, environ, runtime)
+    except (SystemExit, Exception) as e:   # noqa: BLE001 - compose refuses with its own Refuse/SystemExit; surface the words
+        raise Refusal("not_built", f"cannot compose the title environment: {e}")
+    kyty_lib = plan.env.get("NPS5_KYTY_GPU_LIB", "") if plan.gpu == "kyty" else ""
+    bad = runtime_problems(runtime, plan.gpu, kyty_lib, plan.env)
+    if bad:
+        raise Refusal("not_built", "cannot pack: " + "; ".join(bad))
+    return environ, plan, kyty_lib
+
+
+def fingerprint(title: str, runtime: str = "keel") -> dict:
+    """The source hashes a pack would report, without touching the game or making an app."""
+    _, plan, kyty_lib = _runtime_plan(title, runtime)
+    fields = _source_hashes(title, kyty_lib, plan.env)
+    if not fields["libnps5_gpu"]:
+        raise Refusal("not_built", "libnps5_gpu.dylib not found in DYLD_LIBRARY_PATH")
+    return {"ok": True, "title": title, "runtime": runtime, **_json_hashes(**fields)}
+
+
 def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: str = "", to: str = "", quiet: bool = False) -> dict:
-    """Makes the app; -> dict(app, title, name, runtime, libs, profile_sha, warnings). Raises Refusal (code + plain message)."""
-    environ = _resolve_env()
+    """Makes the app; -> dict(app, title, name, runtime, keel_gpu, libnps5_gpu, profile_sha, warnings). Raises Refusal (code + plain message)."""
     if not os.path.exists(game):
         raise Refusal("game_missing", f"{game}: no such file or folder")
     try:
@@ -525,14 +560,7 @@ def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: 
     if not os.path.isfile(NPS5_BIN):
         raise Refusal("not_built", f"{NPS5_BIN} not found: this is not a built toolkit")
 
-    try:
-        plan = _compose(title_id, environ, runtime)
-    except (SystemExit, Exception) as e:   # noqa: BLE001 - compose refuses with its own Refuse/SystemExit; surface the words
-        raise Refusal("not_built", f"cannot compose the title environment: {e}")
-    kyty_lib = plan.env.get("NPS5_KYTY_GPU_LIB", "") if plan.gpu == "kyty" else ""
-    bad = runtime_problems(runtime, plan.gpu, kyty_lib, plan.env)
-    if bad:
-        raise Refusal("not_built", "cannot pack: " + "; ".join(bad))
+    environ, plan, kyty_lib = _runtime_plan(title_id, runtime)
     bad = pkg_problems(game, plan.env)
     if bad:
         raise Refusal("game_missing", "cannot pack: " + "; ".join(bad))
@@ -650,8 +678,7 @@ def pack(game: str, jobs: int, title: str = "", runtime: str = "keel", support: 
         raise Refusal("sign_failed", f"sealing or signing {app} failed ({' '.join(e.cmd[:2])}, exit {e.returncode})")
     print(f"Ready: {app}", file=sys.stderr if quiet else sys.stdout)
     return {"app": app, "title": title_id, "name": name, "runtime": runtime,
-            "keel_gpu": sha12(kyty_lib), "libnps5_gpu": sha12(anyps5_gpu_source(plan.env)),
-            "profile_sha": profile_sha(title_id), "warnings": warnings}
+            **_source_hashes(title_id, kyty_lib, plan.env), "warnings": warnings}
 
 
 DEFAULT_TO = "~/Applications/nativeps5"
@@ -659,7 +686,8 @@ DEFAULT_TO = "~/Applications/nativeps5"
 
 def main() -> int:
     p = argparse.ArgumentParser(description="nps5 build, with Kyty and the title's composed environment in the .app.")
-    p.add_argument("game", help="the game: its .pkg or the extracted title folder (read-only; never copied into the .app)")
+    p.add_argument("--fingerprint", action="store_true", help="report source hashes only (give --title or the game)")
+    p.add_argument("game", nargs="?", default="", help="the game: its .pkg or the extracted title folder (read-only; never copied into the .app)")
     p.add_argument("--title", default="", help="the title id (PPSA12345) when the package's file name does not carry it")
     p.add_argument("--runtime", choices=("keel", "kyty"), default="keel", help="keel (default, v2.0): keel_gpu.dylib on the Metal renderer; kyty: the Vulkan library")
     p.add_argument("--support", default="", help="the folder that gets the seeded caches (default: ~/Library/Application Support/nativeps5/<id>, where a double-clicked app looks)")
@@ -667,8 +695,25 @@ def main() -> int:
     p.add_argument("--json", action="store_true", help="print one JSON line on stdout (contract in the module docstring); progress goes to stderr")
     p.add_argument("-j", "--jobs", type=int, default=4)
     ns = p.parse_args()
+    if not ns.fingerprint and not ns.game:
+        p.error("the following arguments are required: game")
     tid = ns.title
     try:
+        if ns.fingerprint:
+            try:
+                tid = title_of(ns.game, ns.title)
+            except (SystemExit, OSError, ValueError, KeyError, TypeError):
+                tid = ""
+            if not tid:
+                raise Refusal("game_missing", "give --title or the game")
+            with redirect_stdout(sys.stderr):
+                r = fingerprint(tid, ns.runtime)
+            if ns.json:
+                print(json.dumps(r, separators=(",", ":")))
+            else:
+                libs = r["libs"]
+                print(f"{tid} {ns.runtime} keel_gpu={libs['keel_gpu']} libnps5_gpu={libs['libnps5_gpu']} profile_sha={r['profile_sha']}")
+            return 0
         r = pack(ns.game, ns.jobs, ns.title, ns.runtime, ns.support, ns.to, quiet=ns.json)
     except Refusal as e:
         if not tid:

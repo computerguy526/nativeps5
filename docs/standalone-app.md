@@ -12,6 +12,20 @@ composed environment (`launch.env`), the level-fix overlay, and a seal and signa
 The prepared shader caches are copied (copy-on-write) to `~/Library/Application Support/nativeps5/<id>/`. The game itself is
 never copied into the app and never modified.
 
+## Fingerprint
+
+```
+python3 tools/pack_standalone_app.py --fingerprint --json --title PPSA12345
+```
+
+This read-only check composes the runtime and reports the same source library and profile hashes as a pack.
+It never builds, copies or signs anything. Give a package or dump folder instead of `--title` to read the id
+from the game. Keel is the default. Use `--runtime kyty` for Kyty.
+
+With `--json` the single success line contains only `ok`, `title`, `runtime`, `libs` and `profile_sha`.
+Omit `--json` for a readable line. A missing title id gives `game_missing`, and a missing library gives
+`not_built`. Both use the usual refusal format and exit 1.
+
 ## Finding the game again
 
 The app stores the package path only as a first guess. When that path (or the stub folder under
