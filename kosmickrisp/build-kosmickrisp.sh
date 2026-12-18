@@ -20,7 +20,7 @@
 #   KK_VENV   optional python venv with mako, pyyaml, packaging (prepended to PATH)
 #   NPS5_BREW_PREFIX  Homebrew prefix (default: /opt/homebrew)
 #
-# Requires on the host: git, meson, ninja, python3 (mako, pyyaml, packaging),
+# Requires on the host: git, meson, ninja, pkg-config, python3 >= 3.10 (mako, pyyaml, packaging),
 # Homebrew llvm (for llvm-config), bison (>= 3) and spirv-llvm-translator
 # (LLVMSPIRVLib, for Mesa's CLC compiler). Nothing is installed and no sudo is used.
 
@@ -81,6 +81,11 @@ export PATH
 for tool in git meson ninja python3 bison; do
     command -v "$tool" >/dev/null 2>&1 || die "missing tool on PATH: $tool"
 done
+# meson looks up LLVMSPIRVLib through the pkg-config binary itself; a .pc file alone is not enough.
+command -v pkg-config >/dev/null 2>&1 || die "missing tool on PATH: pkg-config (brew install pkgconf)"
+# Mesa's meson.build needs Python >= 3.10; macOS's own /usr/bin/python3 is 3.9, so a venv made from it fails at configure.
+python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' \
+    || die "python3 is $(python3 -c 'import platform; print(platform.python_version())'), Mesa needs >= 3.10; make KK_VENV from Homebrew's python3 (\$NPS5_BREW_PREFIX/bin/python3 -m venv ...)"
 LLVM_CONFIG="$BREW/opt/llvm/bin/llvm-config"
 [[ -x "$LLVM_CONFIG" ]] || die "missing $LLVM_CONFIG (brew install llvm)"
 # Mesa's CLC compiler (mesa_clc, kk_clc) needs LLVMSPIRVLib; meson finds it through pkg-config.

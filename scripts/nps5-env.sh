@@ -1,7 +1,13 @@
 #!/bin/bash
 # Source this: resolves the workspace layout and the machine limits for every other script.
 #   . scripts/nps5-env.sh          (reads ./nps5.conf of this checkout when present; the environment wins)
-_nps5_here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# This file's own path: BASH_SOURCE in bash; zsh (the macOS login shell) leaves BASH_SOURCE empty, and without this the
+# checkout became the parent of the current directory (no nps5.conf read, titles/ looked up in the wrong folder).
+if [ -n "${BASH_SOURCE[0]:-}" ]; then _nps5_src="${BASH_SOURCE[0]}"
+elif [ -n "${ZSH_VERSION:-}" ]; then eval '_nps5_src="${(%):-%x}"'      # eval: bash must not parse zsh's syntax
+else _nps5_src="$0"; fi
+_nps5_here="$(cd "$(dirname "$_nps5_src")/.." && pwd)"
+unset _nps5_src
 _nps5_conf="${NPS5_CONF:-$_nps5_here/nps5.conf}"
 # One KEY=VALUE line of nps5.conf. The name must be NPS5_<A-Z0-9_> in full (it is passed to eval); a value may use $NPS5_ROOT
 # and other names set before it; a trailing "  # comment" and trailing blanks are dropped.
