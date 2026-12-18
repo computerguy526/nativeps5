@@ -11,7 +11,7 @@ pinned commits are in [components.lock](components.lock).
 - **ASTRO BOT: 17 more shader pipelines in the list,** so more routes start with zero shader compiles during play.
 - **The shader gate understands the Metal renderer:** `shadergate prepare` judges Metal prepares by their summary line and exit code.
 - **recomp:** the launcher's `launch.env` line limit is 1024 and the launcher runs a start hook (used by the standalone app).
-- **Optional, off by default:** real-time plant/hair/cloth motion below 60 fps for ASTRO BOT (`NPS5_PHYS_DTSUB_OBJ=all`, see [docs/astrobot-eu-01019.md](docs/astrobot-eu-01019.md)); the memory words for one title stay off.
+- **Optional, off by default:** real-time plant/hair/cloth motion below 60 fps for ASTRO BOT (`NPS5_PHYS_DTSUB_OBJ=all`, see [docs/astrobot-eu-01019.md](docs/astrobot-eu-01019.md)).
 
 Kyty and AnyPS5 stay at v2.0; only recomp and this repository move ([components.lock](components.lock)).
 
