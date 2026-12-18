@@ -227,6 +227,10 @@ def sync_from_host(live, host, state, local_dir, log=print):
     mtime order equals the host order), newest one with its log. A manual run between two autopilot sessions is thereby the state the
     decision starts from, not the old last crash. -> list of newly mirrored tags (oldest first)."""
     parent = os.path.dirname(live["rundir"].replace("{tag}", "x"))
+    if live["owner"] not in ("-", ""):  # a run is in progress (runner owner file): its dir is not a finished run yet
+        if host.run("cat %s 2>/dev/null" % live["owner"])[1].strip():
+            log("SYNC skipped: a run is in progress on the host (owner file present)")
+            return []
     rc, out = host.run("ls -t %s 2>/dev/null | head -%d" % (parent, SYNC_MAX + 8))
     names = [n for n in out.split() if re.fullmatch(r"[A-Za-z0-9_.-]+", n)]
     if rc == 255 or not names:
@@ -240,6 +244,12 @@ def sync_from_host(live, host, state, local_dir, log=print):
     for n in reversed(new):  # oldest first
         newest = (n == names[0])
         crashed = mirror_run(live, host, n, local_dir, None, with_log=newest)
+        d_ = os.path.join(local_dir, n)
+        if not crashed and os.path.isdir(d_) and not open(os.path.join(d_, "stderr.txt")).read().strip():
+            import shutil
+            shutil.rmtree(d_)  # nothing to classify (no crash.txt, no log): not a run record
+            log("SYNC %s: nothing to mirror (no crash.txt, no log)" % n)
+            continue
         state.d["runs"].append({"tag": n, "synced": True, "crashed": crashed, "env": {}})
         mirrored.append(n)
         log("SYNC %s from the host (%s)" % (n, "crash.txt" if crashed else "no crash.txt"))
