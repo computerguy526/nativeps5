@@ -1,0 +1,7 @@
+# Unreal Engine 5 (Nanite) on PS5. Evidence: UE5 / Nanite / FEngineLoop strings, .utoc/.ucas, uecommandline.txt.
+# env KEY=VALUE	when	reason	requires	status
+env	NPS5_UECVAR_SET=r.Nanite.PersistentThreadsCulling=0,r.RayTracing.Enable=0,r.Nanite.PrimShaderRasterization=0,r.Nanite.MeshShaderRasterization=0,g.TimeoutForBlockOnRenderFence=1800000	gpu=kyty	Unreal console variables applied from the list: Nanite compute culling and no primitive/mesh-shader raster, ray tracing off, a long render-fence timeout (a title row may add its own cvars: it replaces this word)	-	validated-on PPSA07631 PPSA24096
+env	NPS5_UECVAR_SET_FOR=100000	gpu=kyty	the cvars stay applied past the default 120 s	-	validated-on PPSA07631 PPSA24096
+env	KYTY_BUNDLE_COMPACT=1	gpu=kyty	Nanite shader-bundle compaction	-	validated-on PPSA07631 PPSA24096
+env	NPS5_KK_IMAGE_INT64=1	-	64-bit image atomics in KosmicKrisp (Nanite)	-	validated-on PPSA07631 PPSA24096
+env	NPS5_KK_BUFFER_INT64=1	-	64-bit buffer atomics in KosmicKrisp (Nanite)	-	validated-on PPSA07631 PPSA24096

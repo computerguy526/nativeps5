@@ -51,6 +51,8 @@ title_id	id	yes	one	-	-	all	folder name must equal it
 name	text	yes	one	-	-	list, window title	label
 engine	text	no	one	-	-	list	label
 graphics	text	no	one	-	-	list	label
+engines	words	no	one	-	-	run (patterns)	engines / middleware this title carries (patterns/<name>.tsv names, e.g. `wwise unity`): taken as detected at high confidence, besides the scan of the game folder (tools/engine_detect.py)
+pattern_optout	words	no	one	-	-	run (patterns)	engine names or KEYs whose pattern rows (patterns/*.tsv) this title does not take; says why in a comment
 build	build	yes	many	-	-	translate, patch, cache, regress	one row per build brought up; Build ID = first 16 hex of the eboot SHA-256 (eboot=, one form of the file) and canon= (16 hex, scripts/nps5lib/buildid.py: the same for every form of the build: SELF, fake-signed SELF, unwrapped ELF); two builds of one version (a re-packaged package whose eboot the packager patched) are two rows with the same version, each with its own eboot= and canon=
 package	version	yes	one	-	-	all	the build the tables, list and note were made on (must be a build row)
 modules	words	no	one	-	-	translate	modules translated beside eboot.bin, in load order

@@ -1,0 +1,3 @@
+# Havok on PS5. Evidence: Havok / hkArray / hknp strings. The ASTRO physics clamp is game design, not a pattern.
+# env KEY=VALUE	when	reason	requires	status
+env	NPS5_PTHREAD_SELF_GUEST=1	-	scePthreadSelf returns a guest-mapped handle: Havok init reads the handle inline and the default host pointer is outside the 32-bit guest window (fault right after scePthreadSelf)	conf>=high	candidate PPSA03671

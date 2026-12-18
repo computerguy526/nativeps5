@@ -220,7 +220,7 @@ def parse_arm(spec):
 class Plan:
     """Everything decided before a run. Plain data so tests can inspect it."""
     def __init__(self):
-        self.env = {}; self.layers = {}; self.order = []; self.warnings = []
+        self.env = {}; self.layers = {}; self.order = []; self.warnings = []; self.patterns = None
         self.runtime, self.runtime_where, self.keel_lib, self.keel_problem = "kyty", "default", "", ""     # keelrt.py
         self.renderer = "vulkan"               # the renderer of this run, where that comes from and why (renderer.py)
         self.renderer_source = self.renderer_reason = ""
@@ -959,6 +959,17 @@ def render_choice(plan, profile):
             plan.put("NPS5_PSM_SCALER_ALSO", "", "render size fixed (NPS5_RENDER=%s, NPS5_RENDER_LEVELS=%s)" % (v or "-", lv or "-"))
 
 
+def _pattern_request(plan, g, p, titles, game, environ):
+    """The `patterns` argument of compose_env: None unless NPS5_PATTERNS is on (default off, scripts/nps5lib/patterns.py)."""
+    pm = g.patternlib()
+    md = pm.mode(environ)
+    if md == "off":
+        return None
+    app0 = (game or {}).get("app0") or titles.get("APP0")
+    engines, feats, note = pm.detect_for_title(pm.declared_engines(p), app0, environ.get("NPS5_SCRATCH"), p.id)
+    return dict(mode=md, engines=engines, features=feats, optout=pm.optouts(p, environ), source=note)
+
+
 def compose(tid, opts, environ=None, g=None):
     """Resolve a request into a Plan. No side effects beyond reading files."""
     environ = machine_env(environ)
@@ -1076,8 +1087,10 @@ def compose(tid, opts, environ=None, g=None):
                 plan.put(k, v, "renderer")
     # 2. profile (preset, rows, schema keys, forbidden words)
     try:
-        for k, v, layer in g.compose_env(p, gpu, scene, None, cls, g.resolve_hw(None, environ), plan.renderer, plan.runtime):   # hardware rows: this Mac or NPS5_HW
+        pat = _pattern_request(plan, g, p, titles, game, environ)    # NPS5_PATTERNS=1: engine / middleware rows (patterns/*.tsv); None when off
+        for k, v, layer in g.compose_env(p, gpu, scene, None, cls, g.resolve_hw(None, environ), plan.renderer, plan.runtime, pat):   # hardware rows: this Mac or NPS5_HW
             plan.put(k, v, layer)
+        plan.patterns = pat and pat.get("result")
     except g.Err as e:
         raise Refuse(str(e), getattr(e, "code", 78))
     profile = dict(plan.layers)
@@ -1678,6 +1691,9 @@ def config_block(plan):
     lines = ["[nps5-config] title=%s tag=%s class=%s gpu=%s scene=%s until=%s secs=%s" % (plan.tid, plan.tag, plan.cls, plan.gpu, plan.scene or "-", plan.until or "-", plan.secs),
              "[nps5-config] binary=%s patches=%s" % (plan.sel["path"], plan.sel["patches"] or "-")]
     lines += ["[nps5-config] %s=%s (%s)" % (k, plan.env[k], plan.layers[k]) for k in plan.order]
+    pres = getattr(plan, "patterns", None)
+    if pres:      # NPS5_PATTERNS=1: what the engine / middleware detection gave and which pattern rows it applied
+        lines += [l.replace("[nps5-patterns]", "[nps5-config] patterns:", 1) for l in _game().patternlib().report_lines(pres)]
     return "\n".join(lines) + "\n"
 
 
@@ -1705,6 +1721,8 @@ def dry_run_text(plan, bininfo=None):
     o.append("workdir: %s" % plan.workdir)
     o.append("env:")
     o += ["  %s=%s" % (k, plan.env[k]) for k in plan.order]
+    if getattr(plan, "patterns", None):
+        o += _game().patternlib().report_lines(plan.patterns)
     o.append("command: cd %s && env -i PATH=/usr/bin:/bin <env above> %s" % (os.path.join(plan.run_dir, "frames"), " ".join(shlex.quote(a) for a in command_line(plan))))
     o += ["usersettings: %s [%s]: will add the absent keys of %s" % (f, sec, " ".join("%s=%s" % x for x in kv)) for f, sec, kv, _ in plan.usersettings]
     o += ["renderer: " + l for l in plan.renderer_lines]

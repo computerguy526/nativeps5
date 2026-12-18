@@ -609,6 +609,17 @@ def hwlib():
     return _hwmod or None
 
 
+_patmod = None
+def patternlib():
+    """scripts/nps5lib/patterns.py (engine / middleware rows), loaded once."""
+    global _patmod
+    if _patmod is None:
+        path = os.path.join(REPO, "scripts", "nps5lib", "patterns.py")
+        spec = importlib.util.spec_from_file_location("nps5_patterns", path)
+        _patmod = importlib.util.module_from_spec(spec); spec.loader.exec_module(_patmod)
+    return _patmod
+
+
 def resolve_hw(arg, environ=None):
     """--hw value -> hardware dict or None. auto: NPS5_HW or this machine; none: no hardware; else a spec."""
     lib = hwlib()
@@ -758,11 +769,14 @@ def foliage_table_problems(path):
     return out
 
 
-def compose_env(p, gpu=None, scene=None, build=None, cls=None, hw=None, renderer=None, runtime=None):
+def compose_env(p, gpu=None, scene=None, build=None, cls=None, hw=None, renderer=None, runtime=None, patterns=None):
     """-> list of (KEY, VALUE, layer) in final order (one per key). Raises Err(code 78) on a forbidden word.
     hw: hardware dict (scripts/nps5lib/hw.py) or None; without it no hardware condition holds.
     renderer: metal or vulkan (default): which of the rows with a renderer= condition hold.
-    runtime: kyty (default) or keel (keel/main): which of the rows with a runtime= condition hold; rows without one are not affected."""
+    runtime: kyty (default) or keel (keel/main): which of the rows with a runtime= condition hold; rows without one are not affected.
+    patterns: None (default: no pattern rows) or a dict(mode=, engines={name: conf}, features=set, optout=set, rows=None) from
+    scripts/nps5lib/patterns.py; the dict gets `result` (what applied / was dropped) for the run log. Pattern rows sit above the
+    hardware rows and below every word of the profile: a title row for the same KEY wins."""
     gpu = gpu or p.one("gpu")
     if gpu not in ("kyty", "anyps5"): raise Err("gpu must be kyty or anyps5")
     renderer = renderer or "vulkan"
@@ -793,6 +807,20 @@ def compose_env(p, gpu=None, scene=None, build=None, cls=None, hw=None, renderer
         if c[0] == "env" and not e and cond_holds(conds, ctx):
             k, _, v = c[1].partition("=")
             put(k, hw_fill(v, hw), "hardware [%s]" % c[2])
+    if patterns and patterns.get("mode", "off") != "off":
+        pm = patternlib()
+        rows = patterns.get("rows")
+        if rows is None: rows, _perr = pm.load(None, parse_when)
+        tkeys = set()
+        for c in p.get("env"):
+            conds, e = parse_when(c[1] if len(c) > 1 else "-")
+            if not e and cond_holds(conds, ctx): tkeys.add(c[0].partition("=")[0])
+        forb0 = [c[0] for c in p.get("env_forbidden") if c]
+        res = pm.resolve(rows, patterns.get("engines", {}), set(patterns.get("features", ())), patterns["mode"],
+                         lambda conds: cond_holds(conds, ctx), tkeys, patterns.get("optout", ()),
+                         lambda k, v: any(forbidden_match("%s=%s" % (k, v), f) for f in forb0))
+        patterns["result"] = res
+        for r in res["applied"]: put(r["key"], hw_fill(r["value"], hw), pm.layer(r))
     d = p.one("direct_mem_mib")
     if d: put("PS4_DIRECT_MEM_SIZE", d + "m", "profile")
     h = p.one("host_import_mib")

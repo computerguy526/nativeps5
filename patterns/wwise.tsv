@@ -1,0 +1,5 @@
+# Wwise (Audiokinetic) on PS5. Evidence: AK::SoundEngine / Wwise strings, .bnk/.wem files, a Wwise heap name.
+# env KEY=VALUE	when	reason	requires	status
+env	NPS5_AJM_INIT_ANY_RESERVED=1	-	sceAjmInitialize gets a nonzero first argument (0x300000000): refused without the word, Wwise registered one codec then unregistered and finalized AJM / its init tore itself down (no codec, no AudioOut2 main context); accepted with it	feature:ajm	validated-on PPSA19461 PPSA24096 PPSA34056
+env	NPS5_AJM_OPUS=1	-	AJM codec 24 (Opus) decodes through libopus (dlopen only when on): the Wwise banks and the movies of these titles are Opus	feature:ajm	validated-on PPSA19461 PPSA34056
+env	NPS5_AO2_PUSH_ROOM=1	-	AudioOut2 blocking push returns once the next grain fits: the Wwise PS5 sink renders only after a push returns	feature:audioout2	candidate PPSA19461

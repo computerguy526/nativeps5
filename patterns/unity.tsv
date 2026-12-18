@@ -1,0 +1,9 @@
+# Unity (IL2CPP) on PS5. Evidence: UnityPlayer / il2cpp strings, global-metadata.dat, Unity data files.
+# env KEY=VALUE	when	reason	requires	status
+env	NPS5_VQ_RESERVED_UNCOMMITTED=1	-	Unity's virtual-memory commit reads VirtualQuery isCommitted on reserved ranges: without it the first heap touch faults	-	validated-on PPSA19461 PPSA28997
+env	NPS5_PTHREAD_ATTR_REAL=1	-	real pthread attributes (IL2CPP GC stack roots)	-	validated-on PPSA19461 PPSA28997
+env	NPS5_AVPLAYER_UNITY=1	-	Unity VideoPlayer on libSceAvPlayer	feature:avplayer	validated-on PPSA19461 PPSA28997
+env	NPS5_PRX_ENTRY_ARGS=1	-	a PRX entry gets (argc, argv, NULL)	-	candidate PPSA19461 PPSA28997
+env	NPS5_UMTX_OP=1	-	_umtx_op	-	candidate PPSA19461 PPSA28997
+env	NPS5_NET_SOCKOPT_MAP=1	-	sceNetSetsockopt maps SCE options	-	candidate PPSA19461 PPSA28997
+env	NPS5_VFS_DEVLOG=1	-	mounts the dev-kit devlog volume for the Unity player log (diagnostic)	-	candidate PPSA19461 PPSA28997

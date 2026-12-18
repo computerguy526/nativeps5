@@ -1,0 +1,6 @@
+# Rows that follow an SCE library the title imports, whatever its engine (`feature:` words of tools/engine_detect.py).
+# env KEY=VALUE	when	reason	requires	status
+env	NPS5_ACM_CONTEXT_OK=1	-	sceAcm contexts succeed: with BAD_CONTEXT the audio engine (Wwise, FMOD) never starts and the boot flow stays behind a black cover	feature:acm	validated-on PPSA19461 PPSA28997 PPSA34056
+env	NPS5_HLE2612=1	-	the 12-26 HLE ports (AJM batch builders, sceAcm_Panner, one NpCppWebApi NID) answer as ported instead of the unbound 0 that NPS5_UNRESOLVED_RET0 titles keep	feature:ajm	validated-on PPSA19461 PPSA34056
+env	NPS5_NP_WEBAPI_INIT_OK=1	-	libSceNpCppWebApi initialize succeeds offline (requests still answer NOT_SIGNED_IN), as the console does when not signed in: the boot sat on a black loop without it	feature:np_cppwebapi	validated-on PPSA19461 PPSA28997
+env	NPS5_SAVEDATA_PREPARE_RW=1	-	the transactional save mounts RDONLY and sceSaveDataPrepare opens it for writing: without it Prepare fails ("Failed to mount file system")	feature:savedata	validated-on PPSA19461 PPSA28997 PPSA34056
