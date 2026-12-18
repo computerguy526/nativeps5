@@ -54,6 +54,15 @@ class T(unittest.TestCase):
         code, msgs = sc.check_file(self.st)
         self.assertEqual(code, 2); self.assertTrue(any("older than its sources" in m for m in msgs), msgs)
 
+    def test_runtime_newer_than_binary_is_current(self):
+        # runtime edited after the translator was built, translation (and stamp) redone: runtime is compiled per
+        # translation, so the translator binary is not stale (false positive seen 12-18 on spiderps4)
+        put(self.d + "/pkg/runtime/core/rt.c", "int rt3;\n")
+        for b in ("bin/ps4-recomp", "bin/nps5"):   # built after the shim table, before the runtime edit
+            os.utime(self.d + "/" + b, (time.time() - 30, time.time() - 30))
+        self.assertEqual(sc.main(["write", self.st, "--recomp", self.d, "--quiet"]), 0)
+        self.assertEqual(sc.check_file(self.st), (0, ["stamp current"]))
+
     def test_no_stamp_is_a_note(self):
         self.assertEqual(sc.check_file(self.d + "/none.stamp")[0], 3)
 

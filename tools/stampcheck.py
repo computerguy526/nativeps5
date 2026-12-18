@@ -91,14 +91,15 @@ def compare(stamp):
             out.append((name, "%s is gone (%s): %s" % (LABEL[name], rec["paths"][0], REMEDY[name]))); continue
         if cur["sha"] != rec["sha"]:
             out.append((name, "%s changed since translate: %s" % (LABEL[name], REMEDY[name])))
-    # the binary a source tree is built into must not be older than that tree (source committed, binary not rebuilt)
-    srcs = [comps[n]["mtime"] for n in ("shim", "runtime") if n in comps]
-    if srcs:
+    # the binary a source tree is built into must not be older than that tree (source committed, binary not rebuilt).
+    # Only the shim table is built into the translator/nps5 binaries; runtime sources are compiled into each translation
+    # at translate time (their sha above catches an edit since then), so a runtime edit never makes the binaries stale.
+    if "shim" in comps:
         for b in ("translator", "nps5"):
             if b in comps and os.path.exists(comps[b]["paths"][0]):
-                cur_src = max(component(n, comps[n]["paths"])["mtime"] for n in ("shim", "runtime") if n in comps)
+                cur_src = component("shim", comps["shim"]["paths"])["mtime"]
                 if os.path.getmtime(comps[b]["paths"][0]) + 1 < cur_src:
-                    out.append((b, "%s is older than its sources (shim/runtime edited after it was built): rebuild it, then re-translate (delete nps5.stamp)" % LABEL[b]))
+                    out.append((b, "%s is older than its sources (shim table edited after it was built): rebuild it, then re-translate (delete nps5.stamp)" % LABEL[b]))
     return out
 
 
