@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""autopilot_run: the auto-retry runner for bring-up (design: work/research/bringup-autopilot-2026-12-18.md 2.4). DRY RUN ONLY.
+"""autopilot_run: the auto-retry runner for bring-up (design: work/research/bringup-autopilot-2026-12-18.md 2.4). dry run, and live mode (--live, tools/autopilot_live.py).
 
-usage: autopilot_run.py TITLE --dry-run [--upto RUNTAG] [--runs-dir D] [--applied W=V,...] [--allow-title-scope] [--cap 3]
+usage: autopilot_run.py TITLE --live [--max-runs 4] [--no-launch] [--live-table F] [--state F]   (live: tools/autopilot_live.py)
+       autopilot_run.py TITLE --dry-run [--upto RUNTAG] [--runs-dir D] [--applied W=V,...] [--allow-title-scope] [--cap 3]
                         [--hle-report F] [--stamp F] [--registry F] [--json]
 
 Reads the runs of TITLE (tools/autopilot/titles.tsv), classifies the last one (or the one named by --upto, with only the
@@ -24,7 +25,18 @@ import crash_classify as C  # noqa: E402
 import bringup_lint as L    # noqa: E402
 import stampcheck as S      # noqa: E402
 
-WS = os.environ.get("NPS5_WORKSPACE") or os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+def _ws():
+    if os.environ.get("NPS5_WORKSPACE"):
+        return os.environ["NPS5_WORKSPACE"]
+    d = HERE
+    while d != os.path.dirname(d):  # the workspace root holds work/bringup (also found from a worktree)
+        if os.path.isdir(os.path.join(d, "work", "bringup")):
+            return d
+        d = os.path.dirname(d)
+    return os.path.dirname(os.path.dirname(HERE))
+
+
+WS = _ws()
 TITLES = os.path.join(HERE, "autopilot", "titles.tsv")
 
 
@@ -156,6 +168,29 @@ def CONF_LOW(res):
     return res["confidence"] == "low"
 
 
+def notes_line(title, report, state):
+    path = os.path.join(WS, "work", "kyty", "NOTES.md")
+    if not os.path.isdir(os.path.dirname(path)):
+        return
+    line = "%s autopilot live %s: launched %s; stop: %s; applied %s; upstream searches %d\n" % (
+        __import__("time").strftime("%F %H:%M"), title, ",".join(report.get("launched", [])) or "none", report.get("stop", "?"),
+        ",".join("%s=%s" % kv for kv in sorted(state.d["applied"].items())) or "none", len(report.get("upstream", [])))
+    open(path, "a").write(line)
+
+
+def run_live(a, host=None, search=None, notes=notes_line, poll=5, log=print):
+    import autopilot_live as LV
+    tt = load_titles(a.titles).get(a.title)
+    live = LV.load_live(a.title, a.live_table)
+    if not tt or not live:
+        print("autopilot_run: %s has no title/live table row" % a.title, file=sys.stderr)
+        return 2
+    state = LV.State(a.state or os.path.join(ws(tt["bringup"]), "autopilot-state.json"))
+    code, rep = LV.live_loop(a.title, sys.modules[__name__], a, live, host or LV.host_from(live["host"]), state,
+                             a.runs_dir or ws(tt["runs"]), tt, a.max_runs, not a.no_launch, poll, log, search, notes)
+    return code
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("title")
@@ -164,9 +199,14 @@ def main(argv=None):
     ap.add_argument("--hle-report"); ap.add_argument("--stamp"); ap.add_argument("--registry", default=C.DEFAULT_REGISTRY)
     ap.add_argument("--allow-title-scope", action="store_true"); ap.add_argument("--cap", type=int, default=3)
     ap.add_argument("--json", action="store_true"); ap.add_argument("--titles")
+    ap.add_argument("--live", action="store_true", help="launch runs through the title's real runner (tools/autopilot/live.tsv)")
+    ap.add_argument("--max-runs", type=int, default=4); ap.add_argument("--no-launch", action="store_true", help="live plan only: every check, no launch")
+    ap.add_argument("--live-table"); ap.add_argument("--state")
     a = ap.parse_args(argv)
+    if a.live:
+        return run_live(a)
     if not a.dry_run:
-        print("autopilot_run: live mode is not enabled (design only). Use --dry-run.", file=sys.stderr)
+        print("autopilot_run: use --dry-run (proposal only) or --live (see tools/autopilot_live.py).", file=sys.stderr)
         return 3
     d = decide(a.title, a)
     if a.json:

@@ -1,0 +1,3 @@
+# live-mode table for tools/autopilot_live.py. TAB separated; no game data, no secrets.
+# id	host (local | ssh:<ssh args>)	run_cmd ({tag} {env}=--env pairs {secs})	remote_run_dir ({tag})	lock_file	ps_pattern (ERE, bracket trick, matches the title's game/runner/build)	owner_file	secs	power_check (cmd, exit 0 = ok, - none)
+PPSA03671	ssh:-p 2253 user5108@84.87.95.142	bash ~/nps5val/wolv/run.sh {tag} {env}	~/nps5val/wolv/scratch/runs/PPSA03671/{tag}	~/nps5val/LOCK	[P]PSA03671|[w]olv/run\.sh	~/nps5val/wolv/run.owner	150	pmset -g | grep -q 'powermode *2'
