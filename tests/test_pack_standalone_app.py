@@ -111,6 +111,31 @@ class Rewrite(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 P.copy_overlay(gen + "/data/none", os.path.join(d, "dst3"))
 
+    def test_tier1_translator_moves_into_the_app_and_is_signed(self):
+        tr = os.path.join(self.tmp.name, "nps5")
+        man = os.path.join(self.tmp.name, "tier1.manifest")
+        for f in (tr, man):
+            open(f, "w").close()
+        out, _, res = P.rewrite_env(self.env(NPS5_TIER1_TRANSLATOR=tr, NPS5_TIER1_MANIFEST=man))
+        self.assertEqual(out["NPS5_TIER1_TRANSLATOR"], "${CONTENTS}/Resources/nps5-tier1")
+        self.assertEqual(out["NPS5_TIER1_MANIFEST"], "${CONTENTS}/Resources/tier1-manifest")
+        self.assertIn((tr, "nps5-tier1"), res)
+        self.assertIn((man, "tier1-manifest"), res)
+        self.assertIn("nps5-tier1", P.EXECUTABLE_RESOURCES)
+        self.assertNotIn("tier1-manifest", P.EXECUTABLE_RESOURCES)
+
+    def test_tier1_manifest_folder_is_copied(self):
+        d = os.path.join(self.tmp.name, "t1dir")
+        os.makedirs(d)
+        out, _, res = P.rewrite_env(self.env(NPS5_TIER1_MANIFEST=d))
+        self.assertIn((d, "tier1-manifest"), res)
+        self.assertEqual(out["NPS5_TIER1_MANIFEST"], "${CONTENTS}/Resources/tier1-manifest")
+
+    def test_tier1_translator_missing_refuses_plainly(self):
+        with self.assertRaises(P.ListMissing) as cm:
+            P.rewrite_env(self.env(NPS5_TIER1_TRANSLATOR="/srv/user/ps5recomp/bin/nps5"))
+        self.assertIn("tier-1 translator", str(cm.exception))
+
     def test_an_unknown_absolute_path_fails_and_is_named(self):
         with self.assertRaises(SystemExit) as cm:
             P.rewrite_env(self.env(KYTY_NEW_FILE="/srv/user/new.txt", KYTY_OTHER="a:/srv/x/y"))

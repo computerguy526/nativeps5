@@ -98,14 +98,17 @@ CACHE_KEYS = (
 )
 # Small support files of the title: copied into Contents/Resources/<name>.
 RESOURCE_KEYS = {"KYTY_FAST_MATH_DENY": "fast-math-deny.txt", "KYTY_PIPELINE_LIST": "pipelines.kyplst",
-                 "KYTY_FOLIAGE_FILE": "foliage.tsv", "NPS5_PKGFSD": "nps5-pkgfsd"}
+                 "KYTY_FOLIAGE_FILE": "foliage.tsv", "NPS5_PKGFSD": "nps5-pkgfsd",
+                 "NPS5_TIER1_TRANSLATOR": "nps5-tier1", "NPS5_TIER1_MANIFEST": "tier1-manifest"}
 # The level fixes `nps5 run` composes (scripts/nps5lib/scenery.py): one folder of patched level files made from the player's own
 # dump. It is copied (links followed) into the player's own local .app, Contents/Resources/overlay; never into a repo or release.
 LISTS_DIR = "lists"
 OVERLAY_KEY = "NPS5_OVERLAY_DIR"
 OVERLAY_NAME = "overlay"
 # Resources that are programs: signed on their own (a bundle signature does not cover loose executables).
-EXECUTABLE_RESOURCES = {"nps5-pkgfsd"}
+EXECUTABLE_RESOURCES = {"nps5-pkgfsd", "nps5-tier1"}
+# The tier-1 fragment translator the bundler points at (the runtime spawns it on demand): carried inside the app, so a missing one refuses.
+TIER1_KEYS = ("NPS5_TIER1_TRANSLATOR", "NPS5_TIER1_MANIFEST")
 # Files and folders inside the Metal renderer's cache folder (NPS5_PSM_CACHE_DIR): they follow it into the seed.
 PSM_INSIDE_KEYS = ("NPS5_PSM_GUARD_DIR", "NPS5_PSM_PREMAP")
 # The package of the game: points outside the .app on purpose (read-only, never copied). ps5recomp's launch.env check
@@ -168,6 +171,11 @@ def rewrite_env(
                 resources.append((value, OVERLAY_NAME))
                 out[key] = "${CONTENTS}/Resources/" + OVERLAY_NAME
             # a folder that is not there (not generated yet): left out, the app starts without level fixes (pack() says so)
+        elif key in TIER1_KEYS and value and absolute_path(value) and not os.path.exists(value):
+            raise ListMissing(f"the tier-1 translator file ({key}={value}) is missing, so the app could not translate code fragments while you play: build the toolkit (scripts/build.sh), then pack again")
+        elif key in TIER1_KEYS and os.path.isdir(value):
+            resources.append((value, RESOURCE_KEYS[key]))
+            out[key] = "${CONTENTS}/Resources/" + RESOURCE_KEYS[key]
         elif key in RESOURCE_KEYS and os.path.isfile(value):
             resources.append((value, RESOURCE_KEYS[key]))
             out[key] = "${CONTENTS}/Resources/" + RESOURCE_KEYS[key]

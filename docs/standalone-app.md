@@ -67,6 +67,10 @@ With `--json` stdout is one line (progress goes to stderr); exit 0 means `ok`.
 the hash of the title profile `games/<id>/game.tsv` (front ends use both to flag an app as stale). The game places are recorded
 in `Contents/Resources/launch.env` as `PS4_APP_DIR`, `NPS5_APP0_DIR` and `NPS5_PKG` (no `NPS5_GAME` key).
 
+A launcher bundle's `titles/<id>.env` sets `NPS5_TIER1_TRANSLATOR` (the tier-1 fragment translator the runtime spawns on demand) to a file of that
+Mac; the packer copies it into `Contents/Resources/nps5-tier1` (signed on its own), writes `${CONTENTS}/Resources/nps5-tier1`, and does the same for
+`NPS5_TIER1_MANIFEST` (`tier1-manifest`). A translator file that is not there refuses with `not_prepared`.
+
 ## Runtime line
 
 The cap (1024 lines, loud overflow) and the hook are in ps5recomp branch `launcher/envcap` (`dbbed1ff`, then the hook),
