@@ -677,6 +677,31 @@ def verify_binary(g, p, sel, environ, patchmod=None, plan=None):
     return info
 
 
+def stale_build_check(binpath, environ, check=None):
+    """The stamp written after a translate (tools/stampcheck.py write) against the tools/sources now: a changed shim table /
+    translator / nps5 binary / runtime source, or a binary older than its sources, means the run would use old tables (wv9).
+    -> (notes, problem|None). NPS5_STAMP_WARN=1 turns the refusal into a loud note; NPS5_STAMP_IGNORE=1 skips. Looks for
+    bringup.stamp beside the binary and up to 4 folders above it; none = a note only."""
+    if environ.get("NPS5_STAMP_IGNORE") == "1":
+        return [], None
+    if check is None:
+        spec = importlib.util.spec_from_file_location("nps5_stampcheck", os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "tools", "stampcheck.py"))
+        m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); check = m.check_file
+    d = os.path.dirname(os.path.abspath(binpath))
+    for _ in range(5):
+        st = os.path.join(d, "bringup.stamp")
+        if os.path.isfile(st):
+            code, msgs = check(st)
+            if code == 2:
+                text = "stale build (%s): %s" % (st, "; ".join(msgs))
+                return ([text], None) if environ.get("NPS5_STAMP_WARN") == "1" else ([], text)
+            return [], None
+        if os.path.dirname(d) == d:
+            break
+        d = os.path.dirname(d)
+    return ["no bringup.stamp near %s: build freshness unchecked (tools/stampcheck.py write bringup.stamp --recomp <ps5recomp> after translate)" % binpath], None
+
+
 def build_patched(sel, p, environ, runner=None):
     """Make the cached patched copy with `nps5 patch` (scripts/nps5lib/patch.py main). Source is only read."""
     os.makedirs(os.path.dirname(sel["path"]), exist_ok=True)
@@ -1982,6 +2007,9 @@ def execute(plan, opts, environ, queue_factory=Queue, popen=subprocess.Popen, ha
             build_patched(plan.sel, plan.p, environ); plan.sel["state"] = "ready"
         info = verify_binary(None, plan.p, plan.sel, environ, plan=plan)
         for n in info["notes"]: print("nps5 run: note: " + n, file=sys.stderr)
+        snotes, sbad = stale_build_check(plan.sel["path"], environ)
+        for n in snotes: print("nps5 run: WARNING: " + n, file=sys.stderr); plan.warnings.append(n)
+        if sbad: raise Refuse(sbad + " (NPS5_STAMP_WARN=1 to run anyway)", 78)
         for l in _usersettings().apply(plan.usersettings):
             print("nps5 run: " + l, file=sys.stderr); plan.warnings.append(l)
         aside = set_aside(plan.run_dir)
