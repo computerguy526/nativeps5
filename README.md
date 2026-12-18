@@ -45,7 +45,7 @@ On the 16 GB M6 (12-core GPU), v2.0 averages 48.8 fps (1% low 32.4); v1.5.2 does
 4. **Play.** Either open nps5launcher and double-click the cover, or in Terminal run `scripts/nps5 run <title id> --play` (for example `PPSA21567`).
 5. **Be patient on the first start.** The game's shaders are prepared once behind a "PREPARING SHADERS" card; a small warm-up window opens and closes by itself, which is not a crash. Later starts are quick.
 
-Saves are early-preview data: keep a backup of your save folder. No online features and no trophies. Controllers: DualSense, DualShock 4, Switch Pro and Xbox pads; keyboard and mouse also work ([keys](docs/keyboard.md)).
+Saves are early-preview data: keep a backup of your save folder. No online features and no trophies. Controllers: DualSense, DualShock 4, Switch Pro and Xbox pads (with more than one pad connected, `--env ASTROHYBRID_PAD_PREFER=auto` makes the pad last connected or pressed player 1, and `switch`, `ps`, `xbox` or `generic` pins one family; SAROS has `auto` on by default; on a Switch Pro pad Cross is the bottom button, B); keyboard and mouse also work ([keys](docs/keyboard.md)).
 
 ## More details
 

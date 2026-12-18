@@ -73,6 +73,7 @@ env	KYTY_ALIAS_REBUILD_PRESERVE_TIGHT=1	gpu=kyty	a partial render-target rebuild
 env	KYTY_PIPELINE_TAKE_TIMEOUT_MS=8000	gpu=kyty	a draw waits at most 8 s for a pipeline build that never returns
 env	KYTY_CLOSE_SAVE_TIMEOUT_MS=5000	gpu=kyty	closing the window exits within 5 s
 env	ASTROHYBRID_CACHE_TITLE_ID=PPSA07631	gpu=kyty	cache files are named by the title id
+env	ASTROHYBRID_PAD_PREFER=auto	gpu=kyty	the pad last connected or pressed is player 1: a pad that is plugged in, switched or reconnected works with nothing to choose (USER M5 Pro 2026-12-18); SAROS is single-player, so the player swap of `auto` cannot move a second player; a family pin: --env ASTROHYBRID_PAD_PREFER=switch|ps|xbox|generic, old rule: --env ASTROHYBRID_PAD_PREFER=
 env	KYTY_PIPELINE_CACHE_SAVE_INTERVAL_S=300	gpu=kyty	the shader caches are saved every 5 minutes while playing (not only on exit)
 env	KYTY_PIPELINE_CACHE_SAVE_QUIET_S=5	gpu=kyty	a save waits for 5 s without new compiles
 env	KYTY_PIPELINE_CACHE_SAVE_MIN_NEW=64	gpu=kyty	a periodic save needs at least 64 new entries

@@ -781,6 +781,7 @@ ASTROHYBRID_PAD_MOTION	kyty		src/hybrid/kytyGpuBridge.cpp
 ASTROHYBRID_PAD_MOTION_LOG	kyty	1 = log the pad motion relay (gyro/accelerometer)	src/hybrid/kytyGpuBridge.cpp
 ASTROHYBRID_PAD_MOTION_REC	kyty		src/hybrid/kytyGpuBridge.cpp
 ASTROHYBRID_PAD_PREFER	kyty		src/libs/controller.cpp
+ASTROHYBRID_PAD_PREFER	nativeps5	`auto` (a row of games/PPSA07631/game.tsv, not of the Kyty preset: in a co-op title it would swap players 1 and 2 on every press of the second pad): the pad last connected or pressed is player 1, so a controller works when it is plugged in, switched or reconnected with nothing to choose; `ps`, `xbox`, `switch` or `generic` (`--env`) pin a family; empty restores the old rule (the first pad connected stays player 1)	games/PPSA07631/game.tsv
 ASTROHYBRID_PAD_VIRTUAL	kyty		src/hybrid/kytyGpuBridge.cpp
 ASTROHYBRID_PASS_TRACE	kyty		src/graphics/host_gpu/renderer/passTrace.h
 ASTROHYBRID_PASS_TRACE_CB	kyty		src/graphics/host_gpu/renderer/pipeline/descriptors.cpp
