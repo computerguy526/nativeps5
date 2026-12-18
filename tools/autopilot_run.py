@@ -17,7 +17,7 @@ It refuses (REFUSED, exit 2) when bringup_lint FAILs on the title's bring-up dir
 Applied switches of earlier runs: env.txt of a run dir, the title's applied_file (`runtag<TAB>WORD=V WORD=V`, cumulative per
 run), or --applied. Standard library only.
 """
-import argparse, json, os, sys, types
+import argparse, glob, json, os, sys, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -52,6 +52,14 @@ def load_titles(path=None):
 
 def ws(p):
     return None if p in (None, "-", "") else (p if os.path.isabs(p) else os.path.join(WS, p))
+
+
+def newest_glob(path):
+    """A path with * (hle_report*.txt) -> the newest file by mtime (the report of the newest build); a plain path stays."""
+    if path and any(ch in path for ch in "*?["):
+        hits = glob.glob(path)
+        return max(hits, key=os.path.getmtime) if hits else path
+    return path
 
 
 def list_runs(runs_dir):
@@ -102,7 +110,7 @@ def decide(title, a):
         return {"verdict": "REFUSED", "why": ["no runs in %s" % runs_dir]}
     out = {"title": title, "last_run": os.path.basename(runs[-1]), "gates": []}
     # ---- gates
-    worst, rows = lint_gate(title, ws(tt["bringup"]), a.hle_report or (os.path.join(ws(tt["bringup"]), tt["hle"]) if tt["hle"] != "-" else None))
+    worst, rows = lint_gate(title, ws(tt["bringup"]), a.hle_report or newest_glob(os.path.join(ws(tt["bringup"]), tt["hle"]) if tt["hle"] != "-" else None))
     out["gates"] += ["bringup_lint: " + ("FAIL" if worst == 2 else "WARN" if worst == 1 else "PASS")] + ["  " + r for r in rows]
     if worst == 2:
         return dict(out, verdict="REFUSED", why=["bringup_lint FAILs: fix the lint first (no run is useful on a build it rejects)"])
@@ -138,6 +146,12 @@ def decide(title, a):
     why = []
     if res["class"] == "NEW":
         return dict(out, verdict="STOP", why=["unknown class: stop at the first unknown class, hand to a person"])
+    fixed = getattr(a, "fixed", None) or {}
+    if fixed:  # runs of a class up to its fixed-by-commit tag are history: they do not count towards the cap
+        names = [os.path.basename(r) for r in runs]
+        seq = [("FIXED" if (c in fixed and fixed[c] in names and i <= names.index(fixed[c]) and i < len(seq) - 1) else c)
+               for i, c in enumerate(seq)]
+        out["fixed_ignored"] = sum(1 for c in seq if c == "FIXED")
     streak = 0  # the cap counts the trailing runs of one class (a bring-up round), not every run ever of that class
     for c in reversed(seq):
         if c != res["class"]:

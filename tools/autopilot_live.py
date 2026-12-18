@@ -54,7 +54,9 @@ def load_live(title, path=None):
         c = ln.split("\t")
         if ln.startswith("#") or len(c) < 9 or c[0] != title:
             continue
-        return dict(zip(("id", "host", "cmd", "rundir", "lock", "ps", "owner", "secs", "power"), c))
+        row = dict(zip(("id", "host", "cmd", "rundir", "lock", "ps", "owner", "secs", "power", "log"), c))
+        row.setdefault("log", "")
+        return row
     return None
 
 
@@ -105,6 +107,20 @@ def alloc_tag(state, local_dir, host=None, remote_parent=None):
         rc, out = host.run("ls %s 2>/dev/null" % remote_parent)
         names += out.split()
     return "ap%d" % (max(ap_numbers(names) + [0]) + 1)
+
+
+def load_fixed(A, tt):
+    """<bringup>/autopilot-fixed.tsv: `class<TAB>last_tag<TAB>commit`: crashes of <class> up to run <last_tag> were fixed by <commit>;
+    they stay in the history but no longer count towards the run cap / streak (a class fixed by a newer commit must not block).
+    -> {class: last_tag}"""
+    d = {}
+    bd = A.ws(tt["bringup"])
+    p = os.path.join(bd, "autopilot-fixed.tsv") if bd else None
+    for ln in open(p).read().splitlines() if p and os.path.exists(p) else []:
+        c = ln.split("\t")
+        if not ln.startswith("#") and len(c) >= 2:
+            d[c[0]] = c[1]
+    return d
 
 
 # ------------------------------------------------------------------ preflight
@@ -173,18 +189,63 @@ def launch_and_wait(live, host, tag, env, poll=5, grace=120):
     return {"pid": int(pid), "wall": round(time.time() - t0, 1), "timed_out": timed_out}
 
 
-def mirror_run(live, host, tag, local_dir, env):
-    """Copy crash.txt and logs/last.log (-> stderr.txt) of the host run dir into local_dir/<tag>; write env.txt. -> crashed (bool)."""
+CRASH_CMD = 'for f in %(rd)s/crash.txt %(rd)s/*/crash.txt; do if [ -s "$f" ]; then cat "$f"; break; fi; done 2>/dev/null'
+
+
+def crash_text(host, rd):
+    """crash.txt of a host run dir: <rd>/crash.txt, else <rd>/<stamp>-run/crash.txt (some runners nest it; the top one may be empty)."""
+    return host.run(CRASH_CMD % {"rd": rd}, 120)[1]
+
+
+def log_cmd(live, rd):
+    lg = live.get("log") or ""
+    return 'tail -c 600000 "%s" 2>/dev/null' % (lg.replace("{rundir}", rd) if lg else rd + "/logs/last.log")
+
+
+def mirror_run(live, host, tag, local_dir, env, with_log=True):
+    """Copy crash.txt and the title's log (-> stderr.txt) of the host run dir into local_dir/<tag>; write env.txt. -> crashed (bool).
+    The launcher log (last.log) is overwritten by every run, so it is only fetched for the newest run (with_log)."""
     rd = live["rundir"].replace("{tag}", tag)
     dst = os.path.join(local_dir, tag)
     os.makedirs(dst, exist_ok=True)
-    rc, crash = host.run("cat %s/crash.txt 2>/dev/null" % rd, 120)
-    rc2, log = host.run("tail -c 600000 %s/logs/last.log 2>/dev/null" % rd, 120)
+    crash = crash_text(host, rd)
+    log = host.run(log_cmd(live, rd), 120)[1] if with_log else ""
     if crash.strip():
         open(os.path.join(dst, "crash.txt"), "w").write(crash)
-    open(os.path.join(dst, "stderr.txt"), "w").write(log)
-    open(os.path.join(dst, "env.txt"), "w").write("".join("%s=%s\n" % kv for kv in sorted(env.items())))
+    if log or not os.path.exists(os.path.join(dst, "stderr.txt")):
+        open(os.path.join(dst, "stderr.txt"), "w").write(log)
+    if env is not None:
+        open(os.path.join(dst, "env.txt"), "w").write("".join("%s=%s\n" % kv for kv in sorted(env.items())))
     return bool(crash.strip())
+
+
+SYNC_MAX = 4
+
+
+def sync_from_host(live, host, state, local_dir, log=print):
+    """Before deciding: mirror the newest run dirs of the host that the local runs dir does not hold yet (oldest first, so the local
+    mtime order equals the host order), newest one with its log. A manual run between two autopilot sessions is thereby the state the
+    decision starts from, not the old last crash. -> list of newly mirrored tags (oldest first)."""
+    parent = os.path.dirname(live["rundir"].replace("{tag}", "x"))
+    rc, out = host.run("ls -t %s 2>/dev/null | head -%d" % (parent, SYNC_MAX + 8))
+    names = [n for n in out.split() if re.fullmatch(r"[A-Za-z0-9_.-]+", n)]
+    if rc == 255 or not names:
+        return []
+    have = set(os.listdir(local_dir)) if os.path.isdir(local_dir) else set()
+    have |= state.tags()
+    # a local "<tag>-crash.txt" file (hand-saved crash report) counts as having that run
+    have |= {n[:-10] for n in have if n.endswith("-crash.txt")}
+    new = [n for n in names if n not in have][:SYNC_MAX]
+    mirrored = []
+    for n in reversed(new):  # oldest first
+        newest = (n == names[0])
+        crashed = mirror_run(live, host, n, local_dir, None, with_log=newest)
+        state.d["runs"].append({"tag": n, "synced": True, "crashed": crashed, "env": {}})
+        mirrored.append(n)
+        log("SYNC %s from the host (%s)" % (n, "crash.txt" if crashed else "no crash.txt"))
+    if mirrored:
+        state.save()
+    return mirrored
 
 
 # ------------------------------------------------------------------ upstream
@@ -207,6 +268,13 @@ def live_loop(title, A, a, live, host, state, local_dir, tt, max_runs=4, launch=
     state.d["stop_reason"] = None
     state.import_applied(A.ws(tt["applied"]) if tt["applied"] != "-" else None)
     launched, report = 0, {"title": title, "launched": [], "upstream": []}
+    prev_class = None
+    for r in reversed(state.d["runs"]):
+        if r.get("class"):
+            prev_class = r["class"]
+            break
+    synced = sync_from_host(live, host, state, local_dir, log)
+    report["synced"] = synced
 
     def stop(code, why):
         state.d["stop_reason"] = why
@@ -220,6 +288,7 @@ def live_loop(title, A, a, live, host, state, local_dir, tt, max_runs=4, launch=
     while True:
         a.applied = ",".join("%s=%s" % kv for kv in sorted(state.d["applied"].items()))
         a.runs_dir = local_dir
+        a.fixed = load_fixed(A, tt)
         d = A.decide(title, a)
         report["decision"] = d
         for g in d.get("gates", []):
@@ -232,6 +301,12 @@ def live_loop(title, A, a, live, host, state, local_dir, tt, max_runs=4, launch=
         if d["verdict"] == "REFUSED":
             return stop(2, "refused: " + "; ".join(d["why"]))
         cls = d["classification"]["class"]
+        if synced and d["last_run"] in synced and prev_class and cls != prev_class and any(state.d["retries"].values()):
+            log("blocker moved %s -> %s (run %s from the host): retry counts of the old class(es) cleared" % (prev_class, cls, d["last_run"]))
+            state.d["retries"] = {}
+        for c in [c for c in state.d["retries"] if c in a.fixed and c != cls]:
+            log("class %s was fixed (autopilot-fixed.tsv): its retry count is cleared" % c)
+            state.d["retries"].pop(c)
         if d["verdict"] == "STOP":
             if cls == "NEW" or "code fix" in d["why"][0] or "needs" in d["why"][0]:
                 res = upstream_step(state, "stop:%s" % cls, os.path.join(local_dir, d["last_run"]), tt["id"], search)

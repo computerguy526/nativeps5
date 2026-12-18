@@ -175,6 +175,94 @@ class Live(unittest.TestCase):
         self.assertEqual(self.go(h), 2); self.assertEqual(h.launches, [])
 
 
+class HostRuns(FakeHost):
+    """FakeHost that also lists run dirs of the host (newest first) and serves their crash.txt (nested stamp dir or plain)."""
+    def __init__(self, hostruns, *a, **k):
+        super().__init__(*a, **k)
+        self.hostruns = hostruns  # [(tag, crash text or "")], newest first
+
+    def run(self, cmd, timeout=60):
+        if cmd.startswith("ls -t "):
+            return 0, "\n".join(t for t, _ in self.hostruns)
+        if cmd.startswith("for f in "):
+            m = re.match(r"for f in /rd/(\S+?)/crash\.txt", cmd)
+            return 0, dict(self.hostruns).get(m.group(1), "") if m else ""
+        if cmd.startswith("tail -c") and "last.log" in cmd:
+            return 0, "newest log\n"
+        return super().run(cmd, timeout)
+
+
+H_NEW = ("nps5 crash report v1\nsignal: 10 (SIGBUS)\nreason: memory fault in guest code\nguest_rip: 0x4416da3\n"
+         "fault_class: guest null guard (null or near-null guest pointer)\nfault_addr: 0x10000000008\nfault_guest_addr: 0x8\n")
+
+
+class SyncAndFixed(Live):
+    def test_newest_manual_run_on_the_host_is_the_state_not_the_old_crash(self):
+        # stale local state: last crash X1, class H3 retried 3 times (cap) -> without the sync the loop would stop on the cap
+        self.hist("h2", X1)
+        st = LV.State(os.path.join(self.t, "st.json")); st.d["retries"]["X1"] = 3; st.d["runs"].append({"tag": "h2", "class": "X1"}); st.save()
+        h = HostRuns([("m9", H_NEW), ("h2", X1)], [])
+        self.go(h, no_launch=True)
+        self.assertTrue(any("SYNC m9" in o for o in self.out))
+        self.assertTrue(os.path.exists(os.path.join(self.runs, "m9", "crash.txt")))
+        self.assertEqual(open(os.path.join(self.runs, "m9", "stderr.txt")).read(), "newest log\n")  # log only for the newest run
+        s = self.state()
+        self.assertEqual(s["runs"][-1]["tag"], "m9")
+        self.assertFalse(any("run cap" in (s.get("stop_reason") or "") for _ in [0]))
+        self.assertTrue(any("m9" in o for o in self.out) or s["stop_reason"])
+        # the decision starts from m9 (class of H_NEW), not from h2
+        self.assertEqual(s["runs"][-1].get("class"), C.classify([os.path.join(self.runs, "m9")], {}, C.load_registry(C.DEFAULT_REGISTRY),
+                                                                C.default_roots(types.SimpleNamespace(anyps5=None, kyty=None, ours=[])))["class"])
+
+    def test_blocker_moved_clears_old_retry_counts(self):
+        self.hist("h2", H1 % "1000000002")
+        st = LV.State(os.path.join(self.t, "st.json")); st.d["retries"]["H1"] = 3; st.d["runs"].append({"tag": "h2", "class": "H1"}); st.save()
+        h = HostRuns([("m9", H3)], [])
+        self.go(h, no_launch=True)
+        self.assertTrue(any("blocker moved H1 -> H3" in o for o in self.out), self.out)
+        self.assertEqual(self.state()["retries"], {})
+
+    def test_known_tags_are_not_resynced(self):
+        h = HostRuns([("h1", H1 % "1")], [])
+        self.go(h, no_launch=True)
+        self.assertFalse(any("SYNC" in o for o in self.out))
+
+    def test_hand_saved_crash_file_counts_as_the_run(self):
+        open(os.path.join(self.runs, "m5-crash.txt"), "w").write(H3)
+        h = HostRuns([("m5", H3)], [])
+        self.go(h, no_launch=True)
+        self.assertFalse(any("SYNC m5" in o for o in self.out))
+
+    def test_fixed_class_does_not_count_towards_the_cap(self):
+        for n in ("h2", "h3", "h4"):
+            self.hist(n, H3)
+        # trailing streak of 3 H3 runs = the cap (3); a fixed-by row up to h2 leaves a streak of 1 -> the loop goes on
+        open(os.path.join(self.t, "autopilot-fixed.tsv"), "w").write("# class\tlast_tag\tcommit\nH3\th2\tabc123\n")
+        a = self.args(); a.fixed = {"H3": "h2"}
+        d = A.decide("TST1", a)
+        self.assertNotIn("run cap", " ".join(d.get("why", [])))
+        a.fixed = {}
+        d = A.decide("TST1", a)
+        self.assertIn("run cap", " ".join(d.get("why", [])))
+
+    def test_newest_hle_report_glob(self):
+        d = tempfile.mkdtemp()
+        old, new = os.path.join(d, "hle_report-a.txt"), os.path.join(d, "hle_report-b.txt")
+        open(old, "w").write("x"); open(new, "w").write("y")
+        os.utime(old, (1000, 1000)); os.utime(new, (2000, 2000))
+        self.assertEqual(A.newest_glob(os.path.join(d, "hle_report*.txt")), new)
+        self.assertEqual(A.newest_glob("/x/plain.txt"), "/x/plain.txt")
+
+    def test_nested_crash_dir_and_log_column(self):
+        h = HostRuns([], [])
+        cmds = []
+        h.run = lambda cmd, timeout=60, _c=cmds: (_c.append(cmd) or (0, "")) 
+        live = LV.load_live("TST1", self.livef); live["log"] = "$HOME/a b/logs/last.log"
+        LV.mirror_run(live, h, "t1", self.runs, {})
+        self.assertTrue(any("/rd/t1/*/crash.txt" in c for c in cmds))
+        self.assertTrue(any('"$HOME/a b/logs/last.log"' in c for c in cmds))
+
+
 class Parts(unittest.TestCase):
     def test_state_roundtrip_and_import(self):
         d = tempfile.mkdtemp()

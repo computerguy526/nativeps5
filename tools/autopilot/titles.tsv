@@ -1,4 +1,4 @@
 # title table for tools/autopilot_run.py. TAB separated; paths relative to the workspace root; - = none. No game data.
 # id	runs_dir	bringup_dir	hle_report	stamp	applied_file	command ({tag} {env}: --env pairs; {envs}: space-separated words)
-PPSA03671	work/bringup/ppsa03671/runs	work/bringup/ppsa03671	hle_report-pass3.txt	-	work/bringup/ppsa03671/autopilot-applied.tsv	scripts/nps5 run PPSA03671 --tag {tag} --secs 150 {env}
+PPSA03671	work/bringup/ppsa03671/runs	work/bringup/ppsa03671	hle_report*.txt	-	work/bringup/ppsa03671/autopilot-applied.tsv	scripts/nps5 run PPSA03671 --tag {tag} --secs 150 {env}
 CUSA02299	work/bringup/spiderps4/runs	work/bringup/spiderps4	-	work/bringup/spiderps4/sm/build-a/bringup.stamp	-	SOTC_ENV="{envs}" work/bringup/spiderps4/run.sh a {tag}
