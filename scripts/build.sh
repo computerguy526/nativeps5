@@ -33,7 +33,7 @@ kosmickrisp() {
   local kk="$NPS5_PUBLIC_DIR/kosmickrisp"
   # build-kosmickrisp.sh applies <its folder>/patches/*.patch on the commit in <its folder>/MESA_COMMIT
   [ -n "${KK_VENV:-}" ] || python3 -c 'import mako, yaml, packaging' 2>/dev/null || {
-    echo "build: python needs mako, pyyaml, packaging: python3 -m venv \$NPS5_KK_WORK/venv && \$NPS5_KK_WORK/venv/bin/pip install mako pyyaml packaging, then KK_VENV=\$NPS5_KK_WORK/venv" >&2; exit 2; }
+    echo "build: python needs mako, pyyaml, packaging: \$NPS5_BREW_PREFIX/bin/python3 -m venv \$NPS5_KK_WORK/venv (Python >= 3.10, not macOS's 3.9) && \$NPS5_KK_WORK/venv/bin/pip install mako pyyaml packaging, then KK_VENV=\$NPS5_KK_WORK/venv" >&2; exit 2; }
   $N "$kk/build-kosmickrisp.sh" --arch arm64 --work "$NPS5_KK_WORK" --jobs "$J"
   if [ -f "$kk/EXPECTED_TREE" ] && [ -d "$NPS5_KK_WORK/mesa/.git" ]; then
     echo "expected source tree (BUILDING.md, step 3, has the command to compare): $(cat "$kk/EXPECTED_TREE")"

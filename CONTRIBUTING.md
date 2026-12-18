@@ -128,3 +128,13 @@ you attach it. [docs/reference/logging.md](docs/reference/logging.md) has the de
 Add what the zip cannot know: the title ID and version, where in the title it happens, the steps and how often. Without a
 run (a build that fails, a tool that crashes) paste the command and its output, with your home folder removed from paths.
 Never attach game files, caches or dumps; a frame picture is fine when it shows the problem.
+
+## Releases
+
+Each component repository (`nativeps5-recomp`, `nativeps5-kyty`, `nativeps5-anyps5`) gets an **annotated** tag on the
+commit `components.lock` pins: `git tag -a vX.Y -m "vX.Y" <commit> && git push origin vX.Y`. `scripts/fetch-components.sh`
+refuses a lightweight tag (`git tag vX.Y`), so a release pushed with one cannot be fetched without
+`NPS5_FETCH_ALLOW_LIGHTWEIGHT=1`. Check before announcing: `git ls-remote --tags <repo> 'vX.Y*'` lists two lines for an
+annotated tag (the tag object and `vX.Y^{}`), one for a lightweight one. v2.0 of `nativeps5-kyty` and `nativeps5-anyps5`
+was pushed lightweight; to fix it, re-create both tags annotated on the same commits (`git tag -f -a v2.0 -m v2.0 <commit>`,
+then `git push -f origin v2.0`).

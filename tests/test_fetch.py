@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """scripts/fetch-components.sh against local repositories: a release lock (tag + commit) is refused when the tag points
-elsewhere or is not annotated, and a refused clone leaves nothing behind that a second run would accept."""
+elsewhere or is not annotated (a lightweight tag at the locked commit only with NPS5_FETCH_ALLOW_LIGHTWEIGHT=1),
+and a refused clone leaves nothing behind that a second run would accept."""
 import os, shutil, subprocess, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -39,9 +40,9 @@ class FetchComponents(unittest.TestCase):
             f.write("# comment\nkyty | GPL-2.0-only | https://example.invalid/u.git | %s | ${NPS5_FORK_BASE}/nativeps5-kyty | %s | %s\n"
                     % (self.a, tag, commit))
 
-    def fetch(self):
+    def fetch(self, **extra):
         env = dict(HOME=self.tmp, PATH=os.environ["PATH"], NPS5_ROOT=os.path.join(self.tmp, "root"), NPS5_KYTY_DIR=self.dir,
-                   NPS5_FORK_BASE=os.path.join(self.tmp, "forks"), **GIT_ENV)
+                   NPS5_FORK_BASE=os.path.join(self.tmp, "forks"), **GIT_ENV, **extra)
         r = subprocess.run(["bash", os.path.join(self.tmp, "pub", "scripts", "fetch-components.sh"), "kyty"],
                            capture_output=True, text=True, env=env)
         return r.returncode, r.stdout + r.stderr
@@ -61,6 +62,23 @@ class FetchComponents(unittest.TestCase):
         self.lock("v9.8", self.b)
         rc, out = self.fetch()
         self.assertNotEqual(rc, 0, out); self.assertIn("not an annotated tag", out); self.assertEqual(self.leftovers(), [])
+
+    def test_lightweight_tag_refusal_says_how(self):
+        self.lock("v9.8", self.b)
+        rc, out = self.fetch()
+        self.assertNotEqual(rc, 0, out); self.assertIn("NPS5_FETCH_ALLOW_LIGHTWEIGHT=1", out); self.assertIn("point at the locked commit", out)
+
+    def test_lightweight_tag_accepted_on_request_at_the_locked_commit(self):
+        self.lock("v9.8", self.b)
+        rc, out = self.fetch(NPS5_FETCH_ALLOW_LIGHTWEIGHT="1")
+        self.assertEqual(rc, 0, out); self.assertIn("lightweight", out); self.assertIn("verified", out)
+        self.assertEqual(git("rev-parse", "HEAD", cwd=self.dir), self.b)
+        self.assertEqual(self.leftovers(), ["kyty"])
+
+    def test_lightweight_tag_elsewhere_refused_even_on_request(self):
+        self.lock("v9.8", self.a)                     # the lightweight tag points at B, the lock pins A
+        rc, out = self.fetch(NPS5_FETCH_ALLOW_LIGHTWEIGHT="1")
+        self.assertNotEqual(rc, 0, out); self.assertIn("refusing", out); self.assertEqual(self.leftovers(), [])
 
     def test_missing_tag_is_refused(self):
         self.lock("v9.7", self.b)

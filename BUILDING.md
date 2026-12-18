@@ -18,25 +18,32 @@ and about 1,300 other exports come from the `anyps5` libraries.
 - About 7 GB of free disk for sources and build trees (Mesa 0.5 GB, Kyty with submodules 2.2 GB, AnyPS5 with its
   history and build 1.5 GB), and tens of GB
   for a title's work files, outside iCloud-synced folders.
-- Xcode (the full app, for the `metal` compiler used by the shader tools) or at least the Command Line Tools
-  (`xcode-select --install`) for everything else. With Xcode 26 the Metal toolchain is a separate download:
-  `xcodebuild -downloadComponent MetalToolchain`.
+- Xcode, the full app, with its Metal toolchain: `nps5 cache prepare` builds the Metal library cache with the `metal`
+  compiler, and so do the shader tools. The Command Line Tools (`xcode-select --install`) build every component, but
+  with them alone `nps5 cache prepare` warns `Metal toolchain not installed` and leaves the library cache unbuilt (the
+  game then compiles those libraries at every start: a 40-80 s loading card for SAROS on an M5 Pro, against 0.5 s with
+  them). With Xcode 26 the Metal toolchain is a separate download, and `xcodebuild` must point at Xcode, with its
+  licence accepted:
+  `sudo xcode-select -s /Applications/Xcode.app/Contents/Developer && sudo xcodebuild -license accept && xcodebuild -downloadComponent MetalToolchain`.
+  Check with `xcrun -f metallib` (prints a path) or `xcodebuild -showComponent MetalToolchain` (`Status: installed`);
+  `xcrun -f metal` is not a check, it finds a stub before the download.
 - [Homebrew](https://brew.sh), then:
 
   ```sh
   brew install git go cmake ninja meson bison llvm coreutils python sdl3 glslang spirv-tools \
                vulkan-loader vulkan-headers vulkan-tools freetype ffmpeg nasm sdl2-compat zstd \
-               spirv-llvm-translator spirv-cross
+               spirv-llvm-translator spirv-cross pkgconf
   ```
 
-  `coreutils` gives `gtimeout` (the run scripts), `llvm`, `bison` and `spirv-llvm-translator` (`LLVMSPIRVLib`, for
-  Mesa's CLC compiler) are for Mesa (`kosmickrisp/build-kosmickrisp.sh --check-tools` checks them), `sdl3`, `glslang`
+  `coreutils` gives `gtimeout` (the run scripts), `llvm`, `bison`, `pkgconf` (`pkg-config`, which meson uses to find
+  `LLVMSPIRVLib`) and `spirv-llvm-translator` (`LLVMSPIRVLib`, for Mesa's CLC compiler) are for Mesa (`kosmickrisp/build-kosmickrisp.sh --check-tools` checks them), `sdl3`, `glslang`
   (`glslangValidator`) and `spirv-cross` (the Metal renderer and the Keel library) for the Kyty library, `sdl2-compat zstd glslang` for the AnyPS5 libraries,
   `freetype ffmpeg` for the translator's runtime, `nasm` only for the FEX differential tests.
-- Python packages for the Mesa build, in a venv (nothing is installed system-wide):
+- Python packages for the Mesa build, in a venv (nothing is installed system-wide). Mesa needs Python 3.10 or newer:
+  make the venv from Homebrew's `python3`, not macOS's `/usr/bin/python3` (3.9, which fails at Mesa's configure step):
 
   ```sh
-  python3 -m venv ~/nps5-venv && ~/nps5-venv/bin/pip install mako pyyaml packaging
+  "$(brew --prefix)/bin/python3" -m venv ~/nps5-venv && ~/nps5-venv/bin/pip install mako pyyaml packaging
   export KK_VENV=~/nps5-venv
   ```
 
@@ -50,6 +57,11 @@ cp nps5.conf.example nps5.conf        # then set NPS5_DUMPS_DIR; the rest has de
 scripts/install-hooks.sh              # optional: scripts/check.sh as the pre-commit hook
 scripts/fetch-components.sh           # clones ../ps5recomp, ../kyty and ../anyps5 at the commits in components.lock
 ```
+
+`. scripts/nps5-env.sh` works from bash and from zsh (the macOS login shell). If `fetch-components.sh` refuses a component
+with `vX is not an annotated tag`, the release tag was pushed as a lightweight tag; the message says whether it points at
+the locked commit, and `NPS5_FETCH_ALLOW_LIGHTWEIGHT=1 scripts/fetch-components.sh` then takes it (the commit hash is
+still checked; a tag anywhere else is refused as before).
 
 The workspace root (`NPS5_ROOT`) is the folder that holds this checkout and the components: `nativeps5-ws/` with
 `nativeps5/`, `ps5recomp/`, `kyty/`, `anyps5/`, and later `build/` and `scratch/`. `. scripts/nps5-env.sh` prints nothing and
@@ -140,6 +152,11 @@ game files. Rules:
   (`chmod -R a-w "<dump>"`); nothing in this project writes to it.
 - Everything derived from a dump (translated code, shader and pipeline caches, frame dumps, logs) goes to
   `NPS5_SCRATCH`, never into a checkout. `scripts/check.sh` refuses such files in a commit.
+- **A dump kept as a `.pkg` needs the `nps5-pkgfsd` helper**, which none of the steps above builds: it is a separate
+  GPL-3.0 program in its own repository, not one of the components in `components.lock`
+  (`ps5recomp/docs/m3/packaging.md`). Put it beside the toolkit (`../nps5-pkgfsd`), in `ps5recomp/bin` or on `PATH`,
+  or name it with `NPS5_PKGFSD=<path>`. Without it `nps5 build <your .pkg>` stops at once with
+  `no nps5-pkgfsd helper found`. A dump kept as a folder does not need it.
 
 Step 1 for a new title: pack the dump (`nps5 build` asks "Compress the game files? [Y/n]" before it translates; by hand: `scripts/gamepack.py pack --dry-run`, then pack, then verify) before anything else;
 see [docs/reference/disk-space.md](docs/reference/disk-space.md). Shader caches can be compressed after `nps5 cache prepare`

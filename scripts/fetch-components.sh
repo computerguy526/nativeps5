@@ -12,8 +12,16 @@ NPS5_FORK_BASE="${NPS5_FORK_BASE:-https://github.com/computerguy526}"
 want="${*:-ps5recomp kyty anyps5}"
 # A clone is made in <dir>.fetch-<pid> and moved into place only when it is verified: a refused tag or a failed fetch never
 # leaves a <dir> behind that a second run would take as "exists" (v1.1 left the no-checkout clone of a refused tag there).
+# A git fsmonitor daemon (started for every new repository by some editors and git front ends) keeps writing into
+# .git while it is removed, and `rm -rf` then fails with "Directory not empty" and leaves <dir>.fetch-<pid> behind:
+# stop it first and retry once.
 tmpd=""
-trap '[ -z "$tmpd" ] || rm -rf "$tmpd"' EXIT
+cleanup() {
+  [ -n "$tmpd" ] && [ -e "$tmpd" ] || return 0
+  git -C "$tmpd" fsmonitor--daemon stop >/dev/null 2>&1 || true
+  rm -rf "$tmpd" 2>/dev/null || { sleep 1; rm -rf "$tmpd"; }
+}
+trap cleanup EXIT
 while IFS='|' read -r name lic up base fork branch commit; do
   name="$(echo $name)"
   [ -n "$name" ] || continue
@@ -34,9 +42,20 @@ while IFS='|' read -r name lic up base fork branch commit; do
       [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "$name: the lock has a tag but no 40-hex commit" >&2; exit 1; }
       git clone --no-checkout "$fork" "$tmpd"
       git -C "$tmpd" fetch -q origin "+refs/tags/$branch:refs/tags/$branch"
-      [ "$(git -C "$tmpd" cat-file -t "refs/tags/$branch")" = tag ] || { echo "$name: $branch is not an annotated tag; refusing" >&2; exit 1; }
       tagged="$(git -C "$tmpd" rev-parse "refs/tags/$branch^{commit}")"
       [ "$tagged" = "$commit" ] || { echo "$name: tag $branch is $tagged, the lock pins $commit; refusing" >&2; exit 1; }
+      if [ "$(git -C "$tmpd" cat-file -t "refs/tags/$branch")" != tag ]; then
+        # A lightweight tag is a release-process slip (CONTRIBUTING.md, "Releases"). The pin is the commit hash, which was
+        # just checked, so NPS5_FETCH_ALLOW_LIGHTWEIGHT=1 may accept it; by default it is refused, as before.
+        if [ "${NPS5_FETCH_ALLOW_LIGHTWEIGHT:-0}" = 1 ]; then
+          echo "$name: warning: $branch is a lightweight tag (not annotated); accepted because it points at the locked commit ${commit:0:10} (NPS5_FETCH_ALLOW_LIGHTWEIGHT=1)" >&2
+        else
+          echo "$name: $branch is not an annotated tag; refusing. It does point at the locked commit ${commit:0:10}: to take it anyway," \
+               "run again with NPS5_FETCH_ALLOW_LIGHTWEIGHT=1 (the commit hash is still checked), and tell the maintainers to re-create" \
+               "the tag annotated (git tag -a)" >&2
+          exit 1
+        fi
+      fi
       git -C "$tmpd" checkout -q --detach "$commit"
       [ "$(git -C "$tmpd" rev-parse HEAD)" = "$commit" ] || { echo "$name: checkout of $commit failed" >&2; exit 1; }
       git -C "$tmpd" remote add upstream "$up"
