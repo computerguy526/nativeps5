@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Format check of components.lock: 7 ' | ' separated fields per line, known names, 40-hex commits for the
 cloned components. Usage: scripts/ci/check_components_lock.py [path]"""
-import re, sys
+import os, re, sys
 
 path = sys.argv[1] if len(sys.argv) > 1 else "components.lock"
 CLONED = {"ps5recomp", "kyty", "anyps5"}
+# Test branches only: NPS5_LOCK_ALLOW_BRANCHES="name name" (set in the workflow of that branch, never on main) accepts those branch names.
+ALLOW_BRANCHES = set(os.environ.get("NPS5_LOCK_ALLOW_BRANCHES", "").split())
 errs, names = [], []
 for n, line in enumerate(open(path, encoding="utf-8"), 1):
     line = line.rstrip("\n")
@@ -21,7 +23,7 @@ for n, line in enumerate(open(path, encoding="utf-8"), 1):
     if name in CLONED:
         if not re.match(r"[0-9a-f]{40}\b", base): errs.append(f"{path}:{n}: upstream base is not a 40-hex commit")
         if not repo.startswith("${NPS5_FORK_BASE}/"): errs.append(f"{path}:{n}: repository must start with ${{NPS5_FORK_BASE}}/")
-        if not re.fullmatch(r"v[0-9]+(\.[0-9]+){1,3}", branch): errs.append(f"{path}:{n}: the ref must be a release tag (vN.N, vN.N.N or vN.N.N.N), not a branch")
+        if not (re.fullmatch(r"v[0-9]+(\.[0-9]+){1,3}", branch) or branch in ALLOW_BRANCHES): errs.append(f"{path}:{n}: the ref must be a release tag (vN.N, vN.N.N or vN.N.N.N), not a branch")
         if not re.fullmatch(r"[0-9a-f]{40}", commit): errs.append(f"{path}:{n}: commit is not 40 hex")
 dup = {x for x in names if names.count(x) > 1}
 if dup: errs.append(f"{path}: duplicate names {sorted(dup)}")
