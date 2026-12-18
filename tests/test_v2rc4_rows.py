@@ -2,7 +2,7 @@
 """v2rc4 rows (consolidation 12-15): a later edit must not lose or spread them without a test failing.
 - KYTY_CFG_BREAK_MERGE=1 + KYTY_CFG_SKIP_ROUTE=1 on every title (Kyty back end).
 - KYTY_CFG_CLONE_EXITS=1 only for Cronos (PPSA24096) and SAROS (PPSA07631); never ASTRO.
-- NPS5_PSM_GROW_KEEPS_WRITTEN=1 only for Rayman (PPSA34056) on the Metal renderer.
+- NPS5_PSM_GROW_KEEPS_WRITTEN=1 only for Rayman (PPSA34056) and SAROS (PPSA07631, with KYTY_TEX_MIP_SKIP=0; USER M5 Pro A/B 12-18) on the Metal renderer.
 - Never set by a profile: NPS5_PSM_QUEUE_INDIRECT, NPS5_PSM_NATIVE_INDIRECT, NPS5_PSM_WD_HOLD (stay off).
 - Every row has a register row (promotions.tsv) with verdict KEEP.
 Profiles only (no game data is read). Negative controls on temporary copies."""
@@ -66,12 +66,28 @@ class CfgWords(unittest.TestCase):
 class GrowKeeps(unittest.TestCase):
     W = "NPS5_PSM_GROW_KEEPS_WRITTEN"
 
-    def test_rayman_metal_only(self):
-        self.assertEqual(env(RAYMAN, "metal").get(self.W), "1")
-        self.assertNotIn(self.W, env(RAYMAN, "vulkan"))
+    def test_rayman_and_saros_metal_only(self):
+        for t in (RAYMAN, SAROS):
+            self.assertEqual(env(t, "metal").get(self.W), "1", t)
+            self.assertNotIn(self.W, env(t, "vulkan"), t)
         for t in base.titles():
-            if t != RAYMAN:
+            if t not in (RAYMAN, SAROS):
                 self.assertNotIn(self.W, open(os.path.join(GAMES, t, "game.tsv")).read(), t)
+
+    def test_saros_full_texture_detail_on_metal_only(self):
+        # sarosmetal 12-18: the Vulkan memory saving (MIP_SKIP=2) reached Metal and broke the background there
+        self.assertEqual(env(SAROS, "metal").get("KYTY_TEX_MIP_SKIP"), "0")
+        self.assertEqual(env(SAROS, "vulkan").get("KYTY_TEX_MIP_SKIP"), "2")
+        for t in base.titles():
+            if t != SAROS:
+                self.assertNotEqual(env(t, "metal").get("KYTY_TEX_MIP_SKIP"), "0", t)
+
+    def test_pad_auto_per_title_not_in_the_preset(self):
+        self.assertEqual(env(SAROS, "metal").get("ASTROHYBRID_PAD_PREFER"), "auto")
+        self.assertNotIn("ASTROHYBRID_PAD_PREFER", open(os.path.join(HERE, "..", "titles", "kyty-preset.env")).read())
+        for t in base.titles():
+            if t != SAROS:
+                self.assertNotIn("ASTROHYBRID_PAD_PREFER", env(t, "metal"), t)
 
     def test_registered(self):
         f = base.register(os.path.join(GAMES, RAYMAN), RAYMAN, self.W + "=1")
