@@ -3,7 +3,7 @@
 
 usage: bringup_lint.py [LABEL] [--bringup-dir DIR] [--analyze F] [--hle-report F] [--translate-log F]
                        [--dump DIR] [--modules-file F] [--eboot F] [--profile F]... [--play-script F]...
-                       [--env F]... [--log F]... [--allow WORD]... [--anyps5 DIR] [--kyty DIR] [--ours DIR]...
+                       [--env F]... [--log F]... [--detect PATH]... [--allow WORD]... [--anyps5 DIR] [--kyty DIR] [--ours DIR]...
                        [--json] [--top N]
 exit 0 = PASS, 1 = WARN, 2 = FAIL  (a check without input is SKIP and does not change the exit code)
 
@@ -25,8 +25,11 @@ Checks
   profile   FAIL when a test-only word (PS4_BACKGROUND_WINDOW, PS4_HOST_PAD=0, PS4_PAD_SCRIPT, NPS5_UNRESOLVED_RET0, ...)
             sits in a title profile or a play script; WARN when the renderer is forced to Metal 3 (PS4_GNM_METAL=3, a
             "backend metal3" log line) or a pad word is gated off. --allow WORD exempts a word (bring-up phase).
+  patterns  WARN when a pattern row (patterns/<engine>.tsv) applies to the detected engines / middleware (tools/engine_detect.py
+            over the bring-up dir, the dump and --detect PATH) and the profile neither sets its word nor opts out
+            (`pattern_optout <engine|KEY>` in game.tsv), unless NPS5_PATTERNS applies pattern rows automatically.
 """
-import argparse, glob, json, os, re, struct, sys
+import argparse, glob, importlib.util, json, os, re, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -359,6 +362,67 @@ def check_profile(profiles, scripts, logs, allow, envfiles=()):
     return status, ("%d issue(s)" % len(det)) if det else "clean", det
 
 
+# --- patterns ---------------------------------------------------------------------------------------------------
+def _load(name, *rel):
+    path = os.path.join(os.path.dirname(HERE), *rel)
+    if not os.path.isfile(path):
+        return None
+    spec = importlib.util.spec_from_file_location(name, path)
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+
+
+def profile_rows(path):
+    """-> (env words {KEY: value}, engines [name], optouts {word}) of a game.tsv."""
+    words, engines, opt = {}, [], set()
+    try:
+        with open(path, errors="replace") as f: text = f.read()
+    except OSError:
+        return words, engines, opt
+    for line in text.splitlines():
+        c = line.split("\t")
+        if c[0] == "env" and len(c) > 1 and "=" in c[1]:
+            k, _, v = c[1].partition("="); words[k] = v
+        elif c[0] == "engines":
+            engines += " ".join(c[1:2]).split()
+        elif c[0] == "pattern_optout":
+            opt |= set(" ".join(c[1:2]).split())
+    return words, engines, opt
+
+
+def check_patterns(profiles, detect_paths, environ=None, registry=None):
+    """WARN for each pattern row that applies to what engine_detect finds and that the profile neither sets nor opts out of."""
+    pm, ed, g = _load("nps5_patterns", "scripts", "nps5lib", "patterns.py"), _load("nps5_engine_detect", "tools", "engine_detect.py"), \
+        _load("nps5_game_pl", "games", "game.py")
+    if not (pm and ed and g):
+        return SKIP, "patterns / detector not in this tree", []
+    paths = [p for p in detect_paths if p and os.path.exists(p)]
+    if not paths and not profiles:
+        return SKIP, "nothing to detect in", []
+    words, declared, opt = {}, [], set()
+    for p in profiles:
+        w, e, o = profile_rows(p); words.update(w); declared += e; opt |= o
+    res = ed.detect(paths) if paths else {"engines": [], "features": []}
+    engines = {e: "high" for e in declared}
+    for e in res["engines"]:
+        if pm.CONF[e["confidence"]] > pm.CONF.get(engines.get(e["engine"]), 0):
+            engines[e["engine"]] = e["confidence"]
+    if not engines and not res["features"]:
+        return SKIP, "no engine or middleware recognised", []
+    rows, _ = pm.load(registry, g.parse_when)
+    auto = pm.mode(environ) != "off"
+    opt |= pm.optouts(type("P", (), {"get": lambda self, k: []})(), environ)
+    r = pm.resolve(rows, engines, set(res["features"]), "all", lambda c: True, set(), opt)
+    det = []
+    for row in r["applied"]:
+        if row["key"] in words or auto:
+            continue
+        det.append("WARN %s=%s (patterns/%s, %s) fits %s but is neither a row of the profile nor opted out (pattern_optout %s): %s" % (
+            row["key"], row["value"], row["file"], row["status"], "/".join(sorted(engines)), row["key"], row["reason"][:90]))
+    seen = ", ".join("%s(%s)" % kv for kv in sorted(engines.items())) or "-"
+    return (WARN if det else PASS), ("%d unapplied pattern row(s); detected %s" % (len(det), seen)) if det else ("detected %s; all pattern rows applied or opted out" % seen), det
+
+
 # --- driver ----------------------------------------------------------------------------------------------------
 def slurp(p):
     if not p or not os.path.isfile(p):
@@ -414,6 +478,7 @@ def lint(a):
     add("modules", check_modules(shipped_modules(dump, mfile), linked_modules(hle, tlog), bool(dump or mfile)))
     add("memory", check_memory(a.eboot, envs, logs, hle))
     add("profile", check_profile(profiles, a.play_script, a.log, a.allow, a.env))
+    add("patterns", check_patterns(profiles, list(a.detect) + [a.bringup_dir, dump]))
     worst = max((RANK[r["status"]] for r in rows), default=0)
     return rows, worst
 
@@ -432,7 +497,7 @@ def main(argv=None):
     ap.add_argument("label", nargs="?", default="")
     ap.add_argument("--bringup-dir"); ap.add_argument("--analyze"); ap.add_argument("--hle-report"); ap.add_argument("--translate-log")
     ap.add_argument("--dump"); ap.add_argument("--modules-file"); ap.add_argument("--eboot")
-    for k in ("profile", "play-script", "env", "log", "allow", "ours"):
+    for k in ("profile", "play-script", "env", "log", "allow", "ours", "detect"):
         ap.add_argument("--" + k, action="append", default=[])
     ap.add_argument("--anyps5"); ap.add_argument("--kyty")
     ap.add_argument("--top", type=int, default=6); ap.add_argument("--json", action="store_true")
