@@ -30,6 +30,8 @@ class ComponentsLock(unittest.TestCase):
         self.assertEqual(run("sarosm5", allow="sarosm5"), 0)
         self.assertNotEqual(run("sarosm5"), 0)
         self.assertNotEqual(run("main", allow="sarosm5"), 0)
+        self.assertEqual(run("saros-coherent-ab", allow="sarosm5 saros-coherent-ab"), 0)
+        self.assertNotEqual(run("saros-coherent-ab", allow="sarosm5"), 0)
 
 
 if __name__ == "__main__":

@@ -58,7 +58,7 @@ jobs:
         run: git ls-files -z '*.sh' | xargs -0 shellcheck -S warning
       - name: components.lock format
         env:
-          NPS5_LOCK_ALLOW_BRANCHES: sarosm5   # test branch only: its lock pins the sarosm5 component branches; never on main
+          NPS5_LOCK_ALLOW_BRANCHES: sarosm5 saros-coherent-ab   # test branches only: their lock pins test component branches; never on main
         run: python3 scripts/ci/check_components_lock.py
       - name: Pipeline list records (games/*/pipelines.kyplst.verified)
         run: scripts/ci/check_kyplst_records.sh
