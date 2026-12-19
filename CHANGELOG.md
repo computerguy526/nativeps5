@@ -3,6 +3,22 @@
 Changes across the four repositories (this one, `nativeps5-recomp`, `nativeps5-kyty`, `nativeps5-anyps5`); the
 pinned commits are in [components.lock](components.lock).
 
+## v2.0.2 (unreleased)
+
+### TL;DR
+
+- **Faster second start, no shader rebuilds after a prepare.** The Metal renderer's program cache written by `nps5 cache prepare` (and by every start) is now kept and loaded by the next start (before, a prepare could end without saving it and a start could refuse it), so starts after a prepare do not compile the shaders again.
+- **One-time shader rebuild after updating.** The program cache format changes, so the first start (or `nps5 cache prepare <title>`) after updating rebuilds the shader programs once.
+
+Only Kyty moves ([components.lock](components.lock)); recomp stays at v2.0.1 and AnyPS5 at v2.0.
+
+### Details (Kyty)
+
+- **Start order:** the recompiler's host settings are set before the prepare threads start. Before, every start raced them, so programs built early in a start could be keyed and built without those settings and a later start could reject the saved cache.
+- **Cache identity:** the Metal program cache is keyed on the shader code generator and its settings only; run-mode and diagnostic switches (logging, dumps, prepare/prefetch words) no longer make a different cache. The log names the identity on every start (`[psm] program cache identity ...`).
+- **Prepare saves its work:** a prepare run saves the program cache before it exits (it ended without a final save).
+- **Safe saving:** each process writes its own temporary file before replacing the cache, so two processes saving the same cache cannot leave a damaged file.
+
 ## v2.0.1 (2026-12-18)
 
 ### TL;DR
