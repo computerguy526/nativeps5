@@ -437,10 +437,15 @@ class Fingerprint(unittest.TestCase):
         env = {"NPS5_KYTY_GPU_LIB": str(self.lib), "DYLD_LIBRARY_PATH": tmp.name}
         plan = SimpleNamespace(gpu="kyty", env=env)
         self.environ = {"NPS5_RECOMP_DIR": tmp.name}
-        self.enterContext(patch.object(P, "_resolve_env", return_value=self.environ))
-        self.compose = self.enterContext(patch.object(P, "_compose", return_value=plan))
+        # enter + addCleanup by hand: TestCase.enterContext is Python 3.11+, and macOS's own python3 is 3.9
+        def enter(cm):
+            value = cm.__enter__()
+            self.addCleanup(cm.__exit__, None, None, None)
+            return value
+        enter(patch.object(P, "_resolve_env", return_value=self.environ))
+        self.compose = enter(patch.object(P, "_compose", return_value=plan))
         profile_sha = P.profile_sha
-        self.enterContext(patch.object(P, "profile_sha", side_effect=lambda title: profile_sha(title, tmp.name)))
+        enter(patch.object(P, "profile_sha", side_effect=lambda title: profile_sha(title, tmp.name)))
 
     def cli(self, *args, status=0):
         import json
