@@ -32,13 +32,13 @@ and about 1,300 other exports come from the `anyps5` libraries.
   ```sh
   brew install git go cmake ninja meson bison llvm coreutils python sdl3 glslang spirv-tools \
                vulkan-loader vulkan-headers vulkan-tools freetype ffmpeg nasm sdl2-compat zstd \
-               spirv-llvm-translator spirv-cross pkgconf
+               spirv-llvm-translator spirv-cross pkgconf rust
   ```
 
   `coreutils` gives `gtimeout` (the run scripts), `llvm`, `bison`, `pkgconf` (`pkg-config`, which meson uses to find
   `LLVMSPIRVLib`) and `spirv-llvm-translator` (`LLVMSPIRVLib`, for Mesa's CLC compiler) are for Mesa (`kosmickrisp/build-kosmickrisp.sh --check-tools` checks them), `sdl3`, `glslang`
   (`glslangValidator`) and `spirv-cross` (the Metal renderer and the Keel library) for the Kyty library, `sdl2-compat zstd glslang` for the AnyPS5 libraries,
-  `freetype ffmpeg` for the translator's runtime, `nasm` only for the FEX differential tests.
+  `freetype ffmpeg` for the translator's runtime, `rust` (`cargo`) only for the `nps5-pkgfsd` helper of a `.pkg` dump, `nasm` only for the FEX differential tests.
 - Python packages for the Mesa build, in a venv (nothing is installed system-wide). Mesa needs Python 3.10 or newer:
   make the venv from Homebrew's `python3`, not macOS's `/usr/bin/python3` (3.9, which fails at Mesa's configure step):
 

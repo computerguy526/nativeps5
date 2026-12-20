@@ -7,7 +7,7 @@ H = "a" * 40
 
 def run(tag):
     rows = [f"{n} | GPL-2.0-only | https://example.org/{n}.git | {H} | ${{NPS5_FORK_BASE}}/{n} | {tag} | {H}"
-            for n in ("ps5recomp", "kyty", "anyps5")]
+            for n in ("ps5recomp", "kyty", "anyps5", "nps5-pkgfsd")]
     with tempfile.TemporaryDirectory() as d:
         p = os.path.join(d, "components.lock")
         with open(p, "w") as f:
