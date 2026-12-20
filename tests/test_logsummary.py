@@ -52,6 +52,14 @@ class Summary(unittest.TestCase):
         self.assertIn("crashes    none", ls.summary("[boot] start\n" + line + "\n[end] done"))
         self.assertNotIn("crashes    none", ls.summary(line + "\n[g] assert failed: x"))
 
+    def test_crash_in_a_file_name_is_not_a_crash(self):
+        # a game file whose name holds the word (a character's "crash" animation) was read as a crash by HEALTH
+        for line in ("[vfs] pkgref /g/app0/data/chars/hero~crash.bin: 15520 bytes via nps5-pkgfsd", "[vfs] open /g/maps/crash/a.pak",
+                     "[scene] load level_crash.map"):
+            self.assertIn("crashes    none", ls.summary("[boot] start\n" + line + "\n[end] done"), line)
+        for line in ("[runtime] crash in guest thread 3", "[host] the title crashed", "[host] the title crashed.", "[x] Crash report written"):
+            self.assertNotIn("crashes    none", ls.summary("[boot] start\n" + line + "\n[end] done"), line)
+
     def test_empty_log(self):
         s = ls.summary("")
         self.assertIn("no fps lines", s); self.assertIn("crashes    none", s)

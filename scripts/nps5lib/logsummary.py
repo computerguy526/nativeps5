@@ -27,9 +27,11 @@ IMPORTANT = re.compile(r"\bWARN|\bERROR|\bFATAL|\[RED\]|\bcrash|\bassert|\babort
                        r"self memory limit|not readable|Metal compiler|\bstall(?:ed)?\b|\bfailed\b|\bI/O error|^\[[^\]]+\] [EW] ", re.I)
 _NUM = re.compile(r"0x[0-9a-fA-F]+|\b[0-9a-fA-F]{8,}\b|\d+(?:\.\d+)?")
 TAGGED = re.compile(r"^\[([A-Za-z0-9_.+-]+)\] (?:([EWID]) )?")
-ERR_WORDS = re.compile(r"\bFATAL\b|\bERROR\b|\[RED\]|\bcrash(?:ed)?\b|\bassert|\babort|\bpanic|SIGSEGV|SIGABRT", re.I)
+# "crash" inside a file or level name ("hero~crash.bin", "maps/crash/x") is a name, not an event: the word must stand alone
+CRASH_WORD = r"(?<![\w~/.-])crash(?:ed)?(?![\w~/-]|\.\w)"
+ERR_WORDS = re.compile(r"\bFATAL\b|\bERROR\b|\[RED\]|" + CRASH_WORD + r"|\bassert|\babort|\bpanic|SIGSEGV|SIGABRT", re.I)
 WARN_WORDS = re.compile(r"\bWARN(?:ING)?\b|\bfailed\b|\bnot readable\b|\bstall(?:ed)?\b", re.I)
-CRASH = re.compile(r"\bFATAL\b|\bcrash(?:ed)?\b|\bassert|\babort|\bpanic|SIGSEGV|SIGABRT|Metal compiler", re.I)
+CRASH = re.compile(r"\bFATAL\b|" + CRASH_WORD + r"|\bassert|\babort|\bpanic|SIGSEGV|SIGABRT|Metal compiler", re.I)
 # a run-time settings report ("[ps4-settings] patch soft_cmdbuf_assert: Command buffer assert = Log and continue ...") names an assert
 # option; it is the state of a setting, not an event
 SETTINGS_LINE = re.compile(r"^\s*\[ps4-settings\]")
