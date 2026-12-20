@@ -3,7 +3,28 @@
 Changes across the four repositories (this one, `nativeps5-recomp`, `nativeps5-kyty`, `nativeps5-anyps5`); the
 pinned commits are in [components.lock](components.lock).
 
-## v2.0.2 (unreleased)
+## v2.0.3 (unreleased)
+
+### TL;DR
+
+- **SAROS on the Metal renderer: full texture detail.** The memory row that started large textures two levels down (a saving the Vulkan renderer needs) no longer applies on Metal. With it the background broke up and textures sharpened late once running starts; without it the background is intact (player A/B on an M5 Pro). Peak memory rises by about 0.35-0.9 GB, to about 10 GB.
+- **Building from source fetches every component again.** `components.lock` pins AnyPS5 at the annotated tag `v2.0.3` (the same commit as `v2.0`, which was pushed as a lightweight tag that `fetch-components.sh` refuses).
+- **Game window:** `NPS5_WINDOW_SCREEN=<screen>:center` (and a bare screen name, which centres) puts a lone window where it asked; before, it went top-left.
+- **Fewer false alarms in run reports:** a game file or level with "crash" in its name no longer marks a session as crashed.
+
+Kyty and this repository move ([components.lock](components.lock)); recomp stays at v2.0.1; AnyPS5's code is unchanged (new tag on the same commit).
+
+### Details
+
+- **SAROS (PPSA07631) profile:** `KYTY_TEX_MIP_SKIP=0` on the Metal renderer only; the Vulkan renderer keeps 2. Register row and tests in `tests/test_v2rc4_rows.py`.
+- **Kyty, window placement:** the first window keeps the corner or centre it asked for; stacked windows (a second game or tool window) use the slot grid from the second window on. The default top-left place is unchanged.
+- **Build and fetch:** `fetch-components.sh` says when a refused tag is lightweight but points at the locked commit, and `NPS5_FETCH_ALLOW_LIGHTWEIGHT=1` accepts it (the commit is still checked; a tag anywhere else is refused); a git fsmonitor daemon no longer leaves a half-removed clone behind. `scripts/nps5-env.sh` works when sourced from zsh. The Mesa build checks for `pkg-config` and Python 3.10 or newer up front. BUILDING.md: the Metal toolchain download for `nps5 cache prepare`, `pkgconf`, the `nps5-pkgfsd` helper for `.pkg` dumps.
+- **Logs:** `logsummary` counts the word "crash" only on its own, not inside a file, path or level name.
+- **Tests:** `tests/test_pack_standalone_app.py` runs on macOS's own Python 3.9.
+- **CI:** the macOS check job runs on arm64 runners (`macos-15`) again; on the Intel runner three Apple-silicon-only tests failed since 2026-12-06.
+- **docs/learnings.md:** sarosmetal (SAROS on the Metal renderer: texture detail, render-target stores, how to measure SAROS, persistent-threads culling stays off).
+
+## v2.0.2 (2026-12-20)
 
 ### TL;DR
 
