@@ -65,7 +65,7 @@ def build_from_package(argv, environ):
     environ.update({k: v for k, v in _load("run").machine_env(environ).items() if k.startswith("NPS5_")})
     helper = ps.find_helper(environ)
     if not helper:
-        print("nps5 build: no nps5-pkgfsd helper found (beside the toolkit, in ps5recomp/bin or on PATH; or set NPS5_PKGFSD)", file=sys.stderr)
+        print("nps5 build: no nps5-pkgfsd helper found (beside the toolkit, in ps5recomp/bin or on PATH; or set NPS5_PKGFSD). Fetch and build it: scripts/fetch-components.sh nps5-pkgfsd && scripts/build.sh pkgfsd (needs cargo: brew install rust)", file=sys.stderr)
         return None
     app0 = ps.game_folder(src, environ["NPS5_SCRATCH"])
     try:

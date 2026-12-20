@@ -5,6 +5,7 @@
 #   scripts/build.sh kyty          Kyty GPU dylib (kyty_gpu.dylib), then the Metal renderer's (kyty_gpu_psm.dylib) where that builds
 #   scripts/build.sh metal         only the Metal renderer's library; an error when it does not build (NPS5_BUILD_METAL=0: kyty leaves it out)
 #   scripts/build.sh anyps5        AnyPS5 arm64 host libraries (PS5 system libraries, AGC driver, libnps5_gpu.dylib)
+#   scripts/build.sh pkgfsd        the nps5-pkgfsd helper (cargo; `nps5 build <your .pkg>` needs it; a dump kept as a folder does not)
 #   scripts/build.sh all           recomp, kosmickrisp, kyty, keel, anyps5 (a Keel library that does not build is reported, the rest goes on)
 #   scripts/build.sh keel          keel_gpu.dylib (the v2.0 default runtime) into build-keel/; KEEL_LTO=thin, KEEL_PGO=gen|use=<file.profdata> (off by default)
 # Steps and their prerequisites are described in BUILDING.md; each step prints what it produced.
@@ -54,6 +55,15 @@ anyps5() {
   done
   "$MINOS" --max "$MACOSX_DEPLOYMENT_TARGET" "$out"/libc.prx "$out"/libkernel.prx "$out"/libnps5_gpu.dylib
   echo "built: $out (NPS5_ANYPS5_BUILD defaults to $NPS5_ANYPS5_DIR/build-arm64)"
+}
+pkgfsd() {
+  command -v cargo >/dev/null || { echo "build: missing tool 'cargo' for the nps5-pkgfsd helper (needed only for a dump kept as a .pkg; a folder dump needs nothing). Install Rust: brew install rust, or https://rustup.rs, then run scripts/build.sh pkgfsd" >&2; exit 2; }
+  [ -d "$NPS5_PKGFSD_DIR/.git" ] || { echo "build: no nps5-pkgfsd checkout at $NPS5_PKGFSD_DIR: run scripts/fetch-components.sh nps5-pkgfsd (BUILDING.md, step 1)" >&2; exit 2; }
+  cd "$NPS5_PKGFSD_DIR"
+  $N cargo build --release --locked
+  [ -x target/release/nps5-pkgfsd ] || { echo "build: target/release/nps5-pkgfsd was not produced" >&2; exit 1; }
+  "$MINOS" --max "$MACOSX_DEPLOYMENT_TARGET" target/release/nps5-pkgfsd
+  echo "built: $NPS5_PKGFSD_DIR/target/release/nps5-pkgfsd (nps5 finds it there; NPS5_PKGFSD=<path> names another)"
 }
 kyty_configure() {
   need cmake ninja glslangValidator
@@ -123,11 +133,13 @@ keel() {
 }
 for step in "${@:-help}"; do
   case "$step" in
-    recomp|kosmickrisp|anyps5|kyty|metal|keel) "$step" ;;
+    recomp|kosmickrisp|anyps5|kyty|metal|keel|pkgfsd) "$step" ;;
     all) recomp; kosmickrisp; kyty
          # the v2.0 default runtime (docs/runtime-keel.md); without it titles start on the Kyty runtime, so a failure is said, not fatal
          ( keel ) || echo "build: NO KEEL LIBRARY: scripts/build.sh keel failed (see above). Titles start on the Kyty runtime until it builds." >&2
-         anyps5 ;;
+         anyps5
+         # the .pkg helper: only a dump kept as a .pkg needs it, so a missing cargo is said, not fatal
+         ( pkgfsd ) || echo "build: no nps5-pkgfsd helper (see above); a dump kept as a folder does not need it, a .pkg does." >&2 ;;
     *) sed -n '2,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 2 ;;
   esac
 done

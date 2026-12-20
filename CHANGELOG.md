@@ -9,6 +9,7 @@ pinned commits are in [components.lock](components.lock).
 
 - **SAROS on the Metal renderer: full texture detail.** The memory row that started large textures two levels down (a saving the Vulkan renderer needs) no longer applies on Metal. With it the background broke up and textures sharpened late once running starts; without it the background is intact (player A/B on an M5 Pro). Peak memory rises by about 0.35-0.9 GB, to about 10 GB.
 - **Building from source fetches every component again.** `components.lock` pins AnyPS5 at the annotated tag `v2.0.3` (the same commit as `v2.0`, which was pushed as a lightweight tag that `fetch-components.sh` refuses).
+- **The `.pkg` helper is now fetched and built automatically.** `nps5-pkgfsd` has its own repository ([computerguy526/nps5-pkgfsd](https://github.com/computerguy526/nps5-pkgfsd), v1.0.0, pinned in `components.lock`); `scripts/fetch-components.sh` clones it and `scripts/build.sh pkgfsd` (and `all`) builds it with `cargo`, so `nps5 build <your .pkg>` no longer stops with "no nps5-pkgfsd helper found". Needs Rust (`brew install rust`); a folder dump needs nothing. Build tooling and docs only, no runtime or title change.
 - **Game window:** `NPS5_WINDOW_SCREEN=<screen>:center` (and a bare screen name, which centres) puts a lone window where it asked; before, it went top-left.
 - **Fewer false alarms in run reports:** a game file or level with "crash" in its name no longer marks a session as crashed.
 

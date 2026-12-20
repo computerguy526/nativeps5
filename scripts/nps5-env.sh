@@ -37,6 +37,7 @@ fi
 export NPS5_PUBLIC_DIR="$_nps5_here"
 export NPS5_RECOMP_DIR="${NPS5_RECOMP_DIR:-$NPS5_ROOT/ps5recomp}"
 export NPS5_ANYPS5_DIR="${NPS5_ANYPS5_DIR:-$NPS5_ROOT/anyps5}"
+export NPS5_PKGFSD_DIR="${NPS5_PKGFSD_DIR:-$NPS5_ROOT/nps5-pkgfsd}"      # the .pkg helper (find_helper looks in its target/release)
 export NPS5_KYTY_DIR="${NPS5_KYTY_DIR:-$NPS5_ROOT/kyty}"
 export NPS5_KK_WORK="${NPS5_KK_WORK:-$NPS5_ROOT/build/kosmickrisp}"
 export NPS5_SCRATCH="${NPS5_SCRATCH:-$NPS5_ROOT/scratch}"

@@ -126,7 +126,7 @@ From a fresh Mac to a running game. The steps are CPU only until the last one. T
    mkdir nativeps5-ws && cd nativeps5-ws
    git clone https://github.com/computerguy526/nativeps5 && cd nativeps5
    cp nps5.conf.example nps5.conf       # set NPS5_DUMPS_DIR to the folder that holds your dump
-   scripts/fetch-components.sh          # clones ps5recomp, kyty and anyps5 next to this checkout
+   scripts/fetch-components.sh          # clones ps5recomp, kyty, anyps5 and the .pkg helper nps5-pkgfsd next to this checkout
    ```
 
 3. **Check the Mac.** After building the translator (next step), `scripts/nps5 doctor` lists what the toolkit still misses; `python3 scripts/nps5lib/hw.py doctor` prints this Mac's class and limits.

@@ -55,7 +55,7 @@ git clone https://github.com/computerguy526/nativeps5 nativeps5
 cd nativeps5
 cp nps5.conf.example nps5.conf        # then set NPS5_DUMPS_DIR; the rest has defaults
 scripts/install-hooks.sh              # optional: scripts/check.sh as the pre-commit hook
-scripts/fetch-components.sh           # clones ../ps5recomp, ../kyty and ../anyps5 at the commits in components.lock
+scripts/fetch-components.sh           # clones ../ps5recomp, ../kyty, ../anyps5 and ../nps5-pkgfsd at the commits in components.lock
 ```
 
 `. scripts/nps5-env.sh` works from bash and from zsh (the macOS login shell). If `fetch-components.sh` refuses a component
@@ -64,7 +64,7 @@ the locked commit, and `NPS5_FETCH_ALLOW_LIGHTWEIGHT=1 scripts/fetch-components.
 still checked; a tag anywhere else is refused as before).
 
 The workspace root (`NPS5_ROOT`) is the folder that holds this checkout and the components: `nativeps5-ws/` with
-`nativeps5/`, `ps5recomp/`, `kyty/`, `anyps5/`, and later `build/` and `scratch/`. `. scripts/nps5-env.sh` prints nothing and
+`nativeps5/`, `ps5recomp/`, `kyty/`, `anyps5/`, `nps5-pkgfsd/`, and later `build/` and `scratch/`. `. scripts/nps5-env.sh` prints nothing and
 exports the layout; `env | grep ^NPS5_` shows it. No script contains an absolute path: everything is relative to
 `NPS5_ROOT` or comes from `nps5.conf`. `NPS5_FORK_BASE=<URL prefix>` makes `fetch-components.sh` clone from a mirror
 or from your own forks.
@@ -152,11 +152,14 @@ game files. Rules:
   (`chmod -R a-w "<dump>"`); nothing in this project writes to it.
 - Everything derived from a dump (translated code, shader and pipeline caches, frame dumps, logs) goes to
   `NPS5_SCRATCH`, never into a checkout. `scripts/check.sh` refuses such files in a commit.
-- **A dump kept as a `.pkg` needs the `nps5-pkgfsd` helper**, which none of the steps above builds: it is a separate
-  GPL-3.0 program in its own repository, not one of the components in `components.lock`
-  (`ps5recomp/docs/m3/packaging.md`). Put it beside the toolkit (`../nps5-pkgfsd`), in `ps5recomp/bin` or on `PATH`,
-  or name it with `NPS5_PKGFSD=<path>`. Without it `nps5 build <your .pkg>` stops at once with
-  `no nps5-pkgfsd helper found`. A dump kept as a folder does not need it.
+- **A dump kept as a `.pkg` needs the `nps5-pkgfsd` helper.** It is a separate GPL-3.0 program in its own repository
+  ([computerguy526/nps5-pkgfsd](https://github.com/computerguy526/nps5-pkgfsd)), pinned in `components.lock`:
+  `scripts/fetch-components.sh` clones it to `../nps5-pkgfsd` and `scripts/build.sh pkgfsd` (also part of `all`) builds it with
+  `cargo`, where nps5 looks for it first: nothing else to set up. `cargo` comes with Rust (`brew install rust`, or
+  [rustup](https://rustup.rs)); without it the build says so and only `.pkg` dumps are affected. nps5 looks, in order, at
+  `NPS5_PKGFSD=<path>`, `../nps5-pkgfsd/target/release`, `../nps5-pkgfsd`, `../bin`, `ps5recomp/bin` and `PATH`. A dump kept as a
+  folder does not need it. (Before v2.0.3 this step was manual and `nps5 build <your .pkg>` stopped with
+  `no nps5-pkgfsd helper found`.)
 
 Step 1 for a new title: pack the dump (`nps5 build` asks "Compress the game files? [Y/n]" before it translates; by hand: `scripts/gamepack.py pack --dry-run`, then pack, then verify) before anything else;
 see [docs/reference/disk-space.md](docs/reference/disk-space.md). Shader caches can be compressed after `nps5 cache prepare`
