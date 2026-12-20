@@ -3,6 +3,7 @@
 - KYTY_CFG_BREAK_MERGE=1 + KYTY_CFG_SKIP_ROUTE=1 on every title (Kyty back end).
 - KYTY_CFG_CLONE_EXITS=1 only for Cronos (PPSA24096) and SAROS (PPSA07631); never ASTRO.
 - NPS5_PSM_GROW_KEEPS_WRITTEN=1 only for Rayman (PPSA34056) on the Metal renderer.
+- KYTY_TEX_MIP_SKIP=0 only for SAROS (PPSA07631) on the Metal renderer; its Vulkan row keeps 2 (v2.0.3, sarosmetal).
 - Never set by a profile: NPS5_PSM_QUEUE_INDIRECT, NPS5_PSM_NATIVE_INDIRECT, NPS5_PSM_WD_HOLD (stay off).
 - Every row has a register row (promotions.tsv) with verdict KEEP.
 Profiles only (no game data is read). Negative controls on temporary copies."""
@@ -72,6 +73,22 @@ class GrowKeeps(unittest.TestCase):
         for t in base.titles():
             if t != RAYMAN:
                 self.assertNotIn(self.W, open(os.path.join(GAMES, t, "game.tsv")).read(), t)
+
+    def test_saros_full_texture_detail_on_metal_only(self):
+        # sarosmetal 12-18: the Vulkan memory saving (MIP_SKIP=2) reached Metal and broke the background there
+        self.assertEqual(env(SAROS, "metal").get("KYTY_TEX_MIP_SKIP"), "0")
+        self.assertEqual(env(SAROS, "vulkan").get("KYTY_TEX_MIP_SKIP"), "2")
+        for t in base.titles():
+            if t != SAROS:
+                self.assertNotEqual(env(t, "metal").get("KYTY_TEX_MIP_SKIP"), "0", t)
+        f = base.register(os.path.join(GAMES, SAROS), SAROS, "KYTY_TEX_MIP_SKIP=0")
+        self.assertIsNotNone(f)
+        self.assertEqual(f[2], "KEEP")
+
+    def test_saros_mip_skip_negative_control(self):
+        with base.Copy(SAROS, lambda l: l.startswith("env\tKYTY_TEX_MIP_SKIP=0")) as d:
+            e = {k: v for k, v, _ in game.compose_env(game.Profile(d), gpu="kyty", hw=base.M4, renderer="metal")}
+            self.assertEqual(e.get("KYTY_TEX_MIP_SKIP"), "2")
 
     def test_registered(self):
         f = base.register(os.path.join(GAMES, RAYMAN), RAYMAN, self.W + "=1")

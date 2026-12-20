@@ -144,6 +144,7 @@ env	NPS5_PSM_HTILE_EXPAND=1	gpu=kyty,renderer=metal	the player and other charact
 env	NPS5_PSM_FLUSH_HOLD=3	gpu=kyty,renderer=metal	fewer command buffers
 env	NPS5_PSM_MESH_RESTART=1	gpu=kyty,renderer=metal	strips with restart markers
 env	NPS5_PSM_BLOCK_VIEWS=1	gpu=kyty,renderer=metal	texture pages that a kernel writes as plain words: the ground and the walls
+env	KYTY_TEX_MIP_SKIP=0	gpu=kyty,renderer=metal	full texture detail on Metal (the row above with 2 is the Vulkan renderer's memory saving, sarosmem in docs/learnings.md: Metal holds about 10 GB, not 15): with 2, large textures came in two levels down and sharpened late, and the background broke up once running starts (player A/B on an M5 Pro 2026-12-18: 2 -> broken, 0 -> intact, twice; peak footprint +0.35..0.9 GB)
 env	KYTY_BACK_ADDRESS_BASES=1	gpu=kyty,renderer=metal	memory that compute programs read through pointers is there before they run
 env	KYTY_BACK_ADDRESS_BASES_GFX=1	gpu=kyty,renderer=metal	the same for draws, KiB behind each pointer
 env	NPS5_QOS_GPU=rt	gpu=kyty,renderer=metal	the GPU-feeding threads run at real-time priority, as ASTRO and Playroom: A/B/A on box 3 (M5 Pro) 22.05 / 20.98 / 22.63 ms wall, CP 12.7 / 11.0 / 13.9 ms (speedfill 12-13); off: --env NPS5_QOS_GPU=off
