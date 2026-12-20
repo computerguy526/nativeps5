@@ -18,7 +18,7 @@ concurrency:
 jobs:
   check:
     name: check.sh and unit tests
-    runs-on: macos-15-intel
+    runs-on: macos-15
     continue-on-error: true  # hosted macOS runners queue-starve; a miss must not fail the PR (see docs/ci.md)
     timeout-minutes: 15
     steps:

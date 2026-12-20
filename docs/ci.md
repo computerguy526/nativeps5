@@ -6,7 +6,7 @@ Workflow: `.github/workflows/ci.yml`, on every pull request and push.
 - **workflow syntax (actionlint)**: pinned actionlint 1.7.7, checksum verified.
 - **format/lint** and **tests**: ruff, shellcheck, `scripts/check.sh --tree --tests`.
 - Every job has `timeout-minutes`, pinned tool versions and actions (by SHA), and retries (3x, backoff) around network installs (pip, brew, curl).
-- The macOS job runs on `macos-15-intel` with `continue-on-error: true`: GitHub's macOS arm64 pool is capacity-starved (jobs were cancelled after 15 min in the queue), so a miss there shows as a warning and does not fail the PR. Rerun it from the Actions tab ("Re-run failed jobs"). `.github/actionlint.yaml` teaches actionlint that label.
+- The macOS job runs on `macos-15` (Apple silicon) with `continue-on-error: true`: the hosted macOS pool can be capacity-starved (jobs were cancelled after 15 min in the queue on 2026-12-09), so a miss there shows as a warning and does not fail the PR. Rerun it from the Actions tab ("Re-run failed jobs"). It must stay arm64: on `macos-15-intel` the job was red from 2026-12-06 to 2026-12-20, because the tests assume an Apple-silicon host (the KosmicKrisp build-host check, the Metal renderer probe) and the scenery link-swap test also failed there.
 - Tests that need game data, a GPU or local paths are skipped with a stated reason, not run on CI.
 
 Rerun: Actions tab, open the run, "Re-run failed jobs"; or `gh run rerun <run-id> --failed`.
