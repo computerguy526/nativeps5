@@ -291,3 +291,36 @@ HTILE, so the words still said "cleared" and the kernel ignored the pre-pass dep
    valid for any contents.
 3. Bisect order that found it in four runs: draw census, then empty the bins, then the compute log of one frame,
    then the pass dumps of one busy frame. Details: work/research/sarosplayer-2026-12-13.md.
+
+## sarosmetal: SAROS on the Metal renderer, v2.0.1: detail, stores and how to measure (2026-12-18; row in v2.0.3)
+
+1. The Vulkan row `KYTY_TEX_MIP_SKIP=2` (sarosmem) also applied on Metal, where memory does not need it (10.0 GB with 0
+   against 9.1 GB with 2). With 2 the background was missing or broken and textures sharpened late once running started.
+   The new row on Metal is `KYTY_TEX_MIP_SKIP=0`, and the player checked the picture. `NPS5_PSM_GROW_KEEPS_WRITTEN=1` alone
+   did not fix it.
+2. Dead render-target stores are not where SAROS's GPU time goes. The census (`NPS5_PSM_DEADRT=1`, idle in game) shows
+   about 185 MiB stored a frame, 97% read before being overwritten, 0 proved dead by the next pass, and 5 MiB dead later.
+   `NPS5_PSM_DEADRT_ACT=1`: 17.82 against 17.8 ms GPU, no change.
+3. Measuring SAROS (it autosaves every 10-15 s):
+   - Restore a fixed save snapshot before every run; otherwise each run starts where the last one left off.
+   - Run on AC power with low power mode off; on battery the same arm varied by about 15%.
+   - Score a 30 s idle window at a fixed view after a 40 s settle.
+   - Hold Cross on movies and menus to skip them (a 3 s hold, about 1:50 to gameplay), but never once the renderer
+     shows a 3D scene (more than 20 passes): there Cross is a jump and moves the character.
+   - Check each run's idle frame against the baseline's (mean difference about 1-3 on the same view, 45 on another).
+   Two baselines agreed to 0.15 ms GPU.
+4. Unreal settings measured this way (baseline about 17.8 ms GPU, 50 fps, M5 Pro):
+   - `r.VolumetricFog.GridPixelSize=16`: no change.
+   - `KYTY_METALFX=spatial`: 1.5 ms slower.
+   - `r.Nanite.MaxPixelsPerEdge=2`: 0.5 ms faster.
+5. Recurring GPU stall: compute shader `55776dd31257bfa4` was in flight in two 3 s stalls about 15 runs apart. Once the guard
+   denies it, the picture changes (another view of the scene) and GPU time drops by about 4 ms: that is missing work, not
+   a speed-up. Set the deny list aside before measuring.
+   `NPS5_PSM_BOUNDS=1` is not safe for SAROS: with `NPS5_PSM_LOOP_COUNT=1`, 16,768 threads in 3 of 132 kernels ran out
+   of their budget in normal play, and the heaviest dispatch needs 2^46.9 of work against a bound of 2^43.
+6. A disconnected charger halves SAROS's frame rate (low power mode on battery: 50 to 29 fps, commits a frame 15 to 46).
+   Check `pmset -g batt` before and after every measuring chain.
+7. Persistent-threads Nanite culling stays off on Metal (M5 Pro, AC, same save, 12-20): `r.Nanite.PersistentThreadsCulling=1`
+   with the three coherent words ran at 127 ms a frame against 20-27 ms without (2432 threads in 2 kernels ran out of
+   their loop budget). Split one word at a time, the cost is the culling itself; the coherent words added nothing
+   measurable. The pictures of those runs were of the opening movie only, so they say nothing about the scene.
