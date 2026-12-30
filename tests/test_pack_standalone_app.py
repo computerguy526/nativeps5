@@ -251,12 +251,14 @@ class KeelRuntime(unittest.TestCase):
             open(os.path.join(self.psm, f), "w").write("x")
         self.helper = os.path.join(t, "nps5-pkgfsd"); open(self.helper, "w").write("x")
         self.fol = os.path.join(t, "foliage.tsv"); open(self.fol, "w").write("x")
+        self.skip = os.path.join(t, "live.skip.tsv"); open(self.skip, "w").write("x")
         self.pkg = "/srv/user/ps5/PPSA00000/EP9000-PPSA00000_00-0000000000000000.pkg"
 
     def env(self):
         return {"NPS5_PSM_CACHE_DIR": self.psm, "NPS5_PSM_GUARD_DIR": self.psm + "/guard", "NPS5_PSM_PREMAP": self.psm + "/psm.premap",
                 "NPS5_PKG": self.pkg, "NPS5_PKGFSD": self.helper, "NPS5_PKG_CACHE_DIR": "/srv/user/scratch/game/x/pkgidx",
                 "NPS5_APP0_DIR": "/srv/user/scratch/game/x/app0", "KYTY_FOLIAGE_FILE": self.fol,
+                "KYTY_SCENE_SKIP_FILE": self.skip,
                 "NPS5_EXIT_REASON": "/srv/user/scratch/runs/x/exit-reason.txt", "KEEL_PAD": "1", "KYTY_FPS_LIMIT_MILLI": "60"}
 
     def test_psm_cache_is_seeded_under_the_fingerprint(self):
@@ -274,6 +276,7 @@ class KeelRuntime(unittest.TestCase):
         self.assertEqual(out["NPS5_PKG_CACHE_DIR"], "${SUPPORT}/pkgidx")
         self.assertEqual(out["NPS5_PKG"], self.pkg)                       # the package stays where it is
         self.assertEqual(out["KYTY_FOLIAGE_FILE"], "${CONTENTS}/Resources/foliage.tsv")
+        self.assertEqual(out["KYTY_SCENE_SKIP_FILE"], "${CONTENTS}/Resources/live.skip.tsv")
         self.assertEqual(out["NPS5_EXIT_REASON"], "${SUPPORT}/runs/exit-reason.txt")
         self.assertEqual((out["KEEL_PAD"], out["KYTY_FPS_LIMIT_MILLI"]), ("1", "60"))
 

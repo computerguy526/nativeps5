@@ -98,7 +98,7 @@ CACHE_KEYS = (
 )
 # Small support files of the title: copied into Contents/Resources/<name>.
 RESOURCE_KEYS = {"KYTY_FAST_MATH_DENY": "fast-math-deny.txt", "KYTY_PIPELINE_LIST": "pipelines.kyplst",
-                 "KYTY_FOLIAGE_FILE": "foliage.tsv", "NPS5_PKGFSD": "nps5-pkgfsd",
+                 "KYTY_FOLIAGE_FILE": "foliage.tsv", "KYTY_SCENE_SKIP_FILE": "live.skip.tsv", "NPS5_PKGFSD": "nps5-pkgfsd",
                  "NPS5_TIER1_TRANSLATOR": "nps5-tier1", "NPS5_TIER1_MANIFEST": "tier1-manifest"}
 # The level fixes `nps5 run` composes (scripts/nps5lib/scenery.py): one folder of patched level files made from the player's own
 # dump. It is copied (links followed) into the player's own local .app, Contents/Resources/overlay; never into a repo or release.
