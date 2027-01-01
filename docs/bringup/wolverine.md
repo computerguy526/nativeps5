@@ -23,7 +23,9 @@ merge has about 160 conflict hunks in psm, and nobody could have checked a rebas
 in section 7. The fastest library measured was built from development commit `a470a4072` of that list; the ones
 after it add only diagnostic and experimental words (all off).
 
-`components.lock` still pins the release tags. To build the bring-up:
+`components.lock` still pins the release tags; `components.bringup` names the Kyty bring-up commit, which
+`scripts/keel_cfg_check.sh` uses for the profile-word table. The recomp branch has C lines that `git clang-format`
+would still reformat (the CI step runs only on pushes with a base commit). To build the bring-up:
 
 ```sh
 scripts/fetch-components.sh                       # clones at the release pins

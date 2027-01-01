@@ -12,6 +12,15 @@ if [ -z "${KEEL_KYTY_SRC:-}" ]; then
   lock="${KEEL_CFG_LOCATE:-$here/../components.lock}"
   pin=""
   [ -f "$lock" ] && pin="$(awk -F'|' '$1 ~ /^[[:space:]]*kyty[[:space:]]*$/ {gsub(/[[:space:]]/, "", $7); print $7; exit}' "$lock")"
+  # Bring-up branch (docs/bringup/): its profile words are registered on the Kyty bring-up commit named in
+  # components.bringup ("kyty | <commit>"), not on the release pin; that commit wins when the file is there.
+  # KEEL_CFG_BRINGUP=<file> overrides its path (tests); with KEEL_CFG_LOCATE set and no override it is not read.
+  bringup="${KEEL_CFG_BRINGUP:-}"
+  [ -z "$bringup" ] && [ -z "${KEEL_CFG_LOCATE:-}" ] && bringup="$here/../components.bringup"
+  if [ -n "$bringup" ] && [ -f "$bringup" ]; then
+    b="$(awk -F'|' '$1 ~ /^[[:space:]]*kyty[[:space:]]*$/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' "$bringup")"
+    [ -n "$b" ] && pin="$b"
+  fi
   if [ -n "$pin" ]; then
     for d in "$here"/../../*/; do
       [ -f "$d/src/keel/diag/words.inc" ] || continue

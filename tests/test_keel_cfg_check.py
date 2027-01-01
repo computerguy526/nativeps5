@@ -72,6 +72,20 @@ class Locator(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("other/src/keel/diag/words.inc", r.stdout)
 
+    def test_bringup_commit_wins_over_the_release_pin(self):
+        pinned = mkrepo(os.path.join(self.wt, "pinned-kyty"), "A\n")
+        bring = mkrepo(os.path.join(self.wt, "bringup-kyty"), "D\n")
+        self.write_lock(pinned)
+        f = os.path.join(self.d, "components.bringup")
+        with open(f, "w") as fh:
+            fh.write("# name | commit\nkyty | %s\n" % bring)
+        r = self.run_check({"KEEL_CFG_BRINGUP": f})
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("bringup-kyty/src/keel/diag/words.inc", r.stdout)
+        os.remove(f)  # negative control: no file, the release pin again
+        r = self.run_check({"KEEL_CFG_BRINGUP": f})
+        self.assertIn("pinned-kyty/src/keel/diag/words.inc", r.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
