@@ -29,8 +29,12 @@ def register(pdir, title, word):
     return None
 
 
+# Bring-up profiles on a bring-up branch (docs/bringup/): not shipped, so the every-title release rows below do not apply.
+BRINGUP = ("PPSA03671",)
+
+
 def titles():
-    return sorted(t for t in os.listdir(GAMES) if os.path.isfile(os.path.join(GAMES, t, "game.tsv")))
+    return sorted(t for t in os.listdir(GAMES) if os.path.isfile(os.path.join(GAMES, t, "game.tsv")) and t not in BRINGUP)
 
 
 class Copy:

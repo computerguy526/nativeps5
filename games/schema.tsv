@@ -34,6 +34,7 @@
 #   drawskip  <level> <cat>[+<cat>] vs=<hash16> ps=<hash16|-> [n=<index count>]; Kyty instant draw skip pair (scene-gated; with `nps5 run --scenery-keys on`, and the flowers-only rows with `--flowers off`)
 #   levelfix  <level> src=<sha256> class=<class> object=<len>:<hash16> attr=<Attribute> old=<v> new=<v>; one level-file value, applied to your own copy through the overlay (default on, NPS5_LEVELFIX=0 off; scripts/nps5lib/scenery.py)
 #   usersettings <file below download0> <ini section> <key=value words> [why]; keys the game's own settings file must have (nps5 run adds absent keys only, never changes the player's values, backs up an edited file as .bak-nps5; NPS5_USERSETTINGS=0 off; scripts/nps5lib/usersettings.py)
+#   runcapuser <secs> <YYYY-MM-DD> <verbatim USER quote>; lets this title's non-play runs whose NPS5_RUN_REASON contains cache-fill or bring-up-diag last up to <secs> instead of 180 (profile only, never env; at most 540). Needs the quote.
 #   stage     S0..S8 (evidence per stage is checked: see game.py STAGE_EVIDENCE)
 # Free keys: fact.<anything> is never read by a tool (people and the README only). Any other unknown key is an error.
 # Conditional env rows: `env<TAB>KYTY_X=1<TAB>gpu=kyty,class=perf<TAB>why`. All conditions must hold (AND). Only conditions whose
@@ -65,6 +66,7 @@ metal_renderer	metalrow	no	one	-	-	run, cache, doctor	the title has settings for
 preset	relpath	no	one	-	-	run	env preset file for the default back end (titles/kyty-preset.env)
 foliage_table	relpath	no	one	-	-	run	Kyty foliage lever table (KYTY_FOLIAGE_FILE, kyty back end only): wind vertex program keys + const-buffer dword offsets / ops (games/README.md)
 env	envrow	no	many	-	-	run	env delta over the preset, optionally conditional
+run_cap_user	runcapuser	no	one	-	-	run	USER-approved longer cap for cache-fill / bring-up-diag runs of this title
 env_forbidden	forbidrow	no	many	-	-	run	refused wherever it comes from
 env_required	forbidrow	no	many	-	-	run	KEY must be set in the final env (titles/<id>.env or --env) and, when it is a path, name an existing file; else refused, exit 78
 env_advised	forbidrow	no	many	-	-	run	KEY should be set (like env_required) but the run goes on without it: a warning names the reason once

@@ -689,9 +689,11 @@ class ShippedWords(unittest.TestCase):
            "PPSA24096": dict(NPS5_PSM_SHADER_OPT="274735", NPS5_PSM_BLOCK_VIEWS="1", KYTY_BACK_ADDRESS_BASES="1", KYTY_BACK_ADDRESS_BASES_GFX="1", KYTY_BINDLESS="1",
                              MallocLargeCache="0", NPS5_PSM_TARGET_REACHED="1", NPS5_PSM_TARGET_IDLE_FRAMES="8")}
 
+    BRINGUP = ("PPSA03671",)   # bring-up branch profiles (docs/bringup/): not shipped, the shipped-word rows below do not apply
+
     @classmethod
     def setUpClass(cls):
-        cls.p = {t: game.Profile(*hits[0]) for t, hits in game.find_all({}).items()}
+        cls.p = {t: game.Profile(*hits[0]) for t, hits in game.find_all({}).items() if t not in cls.BRINGUP}
 
     def env(self, tid, renderer=None): return {k: v for k, v, _ in game.compose_env(self.p[tid], hw=self.HW, renderer=renderer)}
 

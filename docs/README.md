@@ -12,6 +12,7 @@
 | Work as or with a coding agent | [agents/README.md](agents/README.md) |
 | Work on one title | [../games/](../games/README.md) |
 | Play ASTRO BOT EU 01.019, or see how it was brought up | [astrobot-eu-01019.md](astrobot-eu-01019.md) |
+| Pick up a paused bring-up (branch `wolverine-bringup`) | [bringup/wolverine.md](bringup/wolverine.md) |
 | Play with keyboard and mouse | [keyboard.md](keyboard.md) |
 | Choose between the Vulkan and the Metal renderer | [renderers.md](renderers.md) |
 | Promote a validated setting into a profile |  [promotion.md](promotion.md) |

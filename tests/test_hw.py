@@ -5,6 +5,7 @@ import glob, importlib.util, io, os, sys, tempfile, unittest, contextlib
 sys.dont_write_bytecode = True
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+BRINGUP = ("PPSA03671",)  # bring-up branch profiles (docs/bringup/): not shipped, the shipped-row tables do not apply
 def put(path, text, mode="w"):
     with open(path, mode) as f: f.write(text)
 def load(name, *path):
@@ -295,6 +296,8 @@ class RepoTables(unittest.TestCase):
             return rc, out.getvalue()
         rows = []
         for d in sorted(glob.glob(os.path.join(HERE, "..", "games", "*", "game.tsv"))):
+            if os.path.basename(os.path.dirname(d)) in BRINGUP:
+                continue                                                                          # bring-up profiles: docs/bringup/
             rows += [(os.path.basename(os.path.dirname(d)), l.split("\t")) for l in open(d) if l.startswith("env\tMallocLargeCache=") and "renderer=metal" not in l.split("\t")[2]]
         self.assertEqual(sorted(t for t, _ in rows), ["PPSA07631", "PPSA21567"])
         # SAROS keeps it on every Mac (main/USER default 12-04: its 24 GB guard exits came without it; 16 GB cannot run SAROS)

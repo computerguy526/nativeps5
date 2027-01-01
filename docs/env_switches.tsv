@@ -3526,9 +3526,11 @@ NPS5_PSM_TOUCHED	kyty	Metal renderer: tables that shaders write are not read one
 NPS5_PSM_VERTEX_WAIT	kyty	Metal renderer: a vertex stage waits only for what it reads	src/graphics/psm/psm_sync.mm
 NPS5_PSM_VS_RESET	kyty	Metal renderer: vertex inputs are cleared only as far as they were filled	src/graphics/psm/psm_settings.h
 NPS5_PTHREAD_ATTR_REAL	nativeps5		tests/test_game.py
+NPS5_PTHREAD_SELF_GUEST	ps5recomp	1: scePthreadSelf returns the thread's TCB (a guest address) instead of the host thread object, for titles that read the handle inline (PPSA03671 bring-up; default off)	pkg/runtime/kernel/threading/nps5_pself.h
 NPS5_PTHREAD_ATTR_REAL	ps5recomp		pkg/runtime/kernel/threading/ps4_threading.c
 NPS5_PTHREAD_EXIT_SCE	ps5recomp	`1` POSIX pthread_exit takes the full console thread-exit path; set by the PPSA07631 profile, off for other titles	pkg/runtime/modules/libScePosix/ps4_posix.c
 NPS5_PUBLIC_DIR	nativeps5		scripts/build.sh
+NPS5_QMP_IMAGE	ps5recomp	1: sceKernelQueryMemoryProtection answers read+write with the image range for an address inside a loaded image (default: fails, outputs untouched); PPSA03671 bring-up	pkg/runtime/kernel/memory/nps5_qmp.h
 NPS5_QOS_AB_PERIOD	kyty		src/common/threadQos.h
 NPS5_QOS_GPU	kyty		src/common/threadQos.h
 NPS5_QOS_GPU	nativeps5		tests/test_game.py

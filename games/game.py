@@ -276,11 +276,29 @@ def v_metal_renderer(v, a):
     if e: return e
     if [n for n, _ in conds if not is_hw_cond(n)]: return "only hardware conditions say what the Mac needs"
 
+RUN_CAP_USER_MAX = 540   # USER 2026-12-01: GTA route runs up to 540 s; USER 2026-12-18: bring-up runs up to ~8 min
+
+
+def v_runcapuser(v, a):
+    """run_cap_user <secs> <YYYY-MM-DD> <verbatim USER quote>: exactly three columns, quote required, at most RUN_CAP_USER_MAX s."""
+    if len(v) != 3: return "needs exactly <secs> <YYYY-MM-DD> <verbatim USER quote> in three columns"
+    if not re.fullmatch(r"[0-9]+", v[0]) or int(v[0]) <= 0: return "first column must be a number of seconds"
+    if int(v[0]) > RUN_CAP_USER_MAX: return "%s s is over the hard bound of %d s" % (v[0], RUN_CAP_USER_MAX)
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", v[1]): return "second column must be the approval date YYYY-MM-DD"
+    if not v[2].strip(): return "the verbatim USER quote is required (a title run cap is raised only by a USER decision)"
+
+
+def run_cap_user(p):
+    """-> the title's valid `run_cap_user` row (secs, date, quote) or None. Profile only, never env; an invalid row grants nothing."""
+    rows = p.get("run_cap_user") if p is not None else []
+    return rows[0] if rows and not v_runcapuser(rows[0], None) else None
+
+
 VALIDATORS = {"text": v_text, "id": v_id, "int": v_int, "hex": v_hex, "wxh": v_wxh, "wxh_opt": v_wxh_opt, "enum": v_enum,
               "version": v_version, "words": v_words, "relpath": v_relpath, "build": v_build, "lineage": v_lineage,
               "kvwords": v_kvwords, "envrow": v_envrow, "forbidrow": v_forbid, "marker": v_marker, "runsecs": v_runsecs,
               "cache": v_cache, "ue5row": v_ue5, "scenery": v_scenery, "sceneryset": v_sceneryset, "drawskip": v_drawskip, "levelfix": v_levelfix, "addrbuild": v_addrbuild, "usersettings": v_usersettings, "stage": v_stage,
-              "rendererrow": v_renderer, "metalrow": v_metal_renderer}
+              "rendererrow": v_renderer, "metalrow": v_metal_renderer, "runcapuser": v_runcapuser}
 
 
 def mem_limit_error(k, val, limit=MEM_LIMIT_MAX):

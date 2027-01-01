@@ -52,6 +52,8 @@ RX_FATAL = re.compile(r"FATAL: Signal (\d+)")
 RX_COMP_SUM = re.compile(r"^compiles\s+(\d+) live")
 RX_CRASH_SUM = re.compile(r"^crashes\s+(.*)$")
 BAD_VERDICT = re.compile(r"^(FAIL|EARLY_|CRASH|STALL|ABORT|HANG|BLACK|ERROR|DUMP_MODIFIED|LOADED_MISMATCH)")
+RX_SYNC_LABEL = re.compile(r"\[([0-9a-f]+\+[0-9a-f]+) (\d+)x ([\d.]+)ms\]")
+SYNC_WAIT_FAIL_MS, SYNC_WAIT_MIN_N = 20.0, 30   # a CPU-read label the CPU waits on longer than this per wait (psm sync line) fails the run
 TS_FMT = "%Y-%m-%dT%H:%M:%S"
 HIST_COLS = ["tag", "start", "verdict", "cap_bytes", "cache_bytes", "cap_refused", "replay_s", "replay_built", "notpub", "skipped", "rtbuilt", "crash", "frozen"]
 
@@ -96,7 +98,7 @@ def _env(environ, *names, default=""):
 def title_rules(tid, environ=None):
     """{'cap_mb': int, 'limit_mb': int|None} for a title from its profile's `cache` row (cap_mb= / limit_mb=); defaults when the
     profile is unknown or unreadable. Never raises: a health check must work on a run of a title without a profile."""
-    out = {"cap_mb": DEF_CAP_MB, "limit_mb": None}
+    out = {"cap_mb": DEF_CAP_MB, "limit_mb": None, "words": []}
     if not tid:
         return out
     try:
@@ -104,6 +106,10 @@ def title_rules(tid, environ=None):
         g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
         d, prov = g.find_profile(tid, environ if environ is not None else os.environ)
         p = g.Profile(d, prov)
+        for cols in p.get("env"):
+            if cols and "=" in cols[0]:
+                k, _, v = cols[0].partition("=")
+                out["words"].append((k, v, cols[1] if len(cols) > 1 else "-"))
         for cols in p.get("cache"):
             for w in " ".join(cols).split():
                 k, _, v = w.partition("=")
@@ -231,6 +237,47 @@ def parse_log(lines):
             if m:
                 f["arch"] = int(m.group(3))
     return f
+
+
+def _cond_holds(cond, env):
+    """A profile env row's condition against the run's env: '-' always; gpu=X / renderer=Y by NPS5_GPU / NPS5_RENDERER; any other
+    condition word -> None (not judged)."""
+    if not cond or cond == "-":
+        return True
+    keys = {"gpu": "NPS5_GPU", "renderer": "NPS5_RENDERER"}
+    for part in cond.split(","):
+        k, _, v = part.partition("=")
+        if k not in keys:
+            return None
+        if env.get(keys[k]) != v:
+            return False
+    return True
+
+
+def profile_words_missing(words, env):
+    """[(key, wanted, got)] for profile env words whose condition holds for the run but which the run did not have (a run started
+    outside the profile path, or a variant script that lost words: Wolverine wv114-wv123 ran without its coherent pair)."""
+    out = []
+    for k, v, cond in words:
+        if _cond_holds(cond, env) is True and env.get(k) != v:
+            out.append((k, v, env.get(k)))
+    return out
+
+
+def sync_waits(lines):
+    """{label: (waits, ms)} from the last psm sync line (cumulative counters)."""
+    last = None
+    for line in lines:
+        if line.startswith("[psm] sync:"):
+            last = line
+    return {m.group(1): (int(m.group(2)), float(m.group(3))) for m in RX_SYNC_LABEL.finditer(last)} if last else {}
+
+
+def game_log(run, js, env):
+    """The game's own log of the run (the psm lines go there, not to run.out): <HOME>/Library/Application Support/nativeps5/<title>/logs/last.log."""
+    home, tid = env.get("HOME") or "", js.get("title") or ""
+    p = os.path.join(home, "Library", "Application Support", "nativeps5", tid, "logs", "last.log") if home and tid else ""
+    return p if p and os.path.isfile(p) else ""
 
 
 def analyze(run, title=None, kind=None, environ=None, rules=None):
@@ -383,6 +430,15 @@ def analyze(run, title=None, kind=None, environ=None, rules=None):
         elif fp >= lim * FP_WARN:
             r["warns"].append("peak footprint %d MiB is %.0f %% of the %d MiB guard" % (fp, 100.0 * fp / lim, lim))
     r["start"] = t.get("start") or ""
+    # --- profile words the run did not have
+    if env:
+        for k, v, got in profile_words_missing(rules.get("words") or [], env):
+            r["warns"].append("profile word %s=%s is not active in the run (%s): not the profile path?" % (k, v, "missing" if got is None else "got " + got))
+    # --- CPU waits on GPU-written labels (psm sync line of the game log)
+    if not prep:
+        for label, (n, ms) in sorted(sync_waits(_lines(game_log(run, js, env))).items()):
+            if n >= SYNC_WAIT_MIN_N and ms / n > SYNC_WAIT_FAIL_MS:
+                r["fails"].append("CPU waits on label %s: %dx %.1f ms = %.1f ms a wait (> %.0f): a GPU stall every frame" % (label, n, ms, ms / n, SYNC_WAIT_FAIL_MS))
     return r
 
 

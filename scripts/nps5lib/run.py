@@ -254,6 +254,17 @@ def is_prepare_run(plan):
             and plan.env.get("KYTY_PIPELINE_LIST_PREPARE") == "1")
 
 
+USER_CAP_REASONS = ("cache-fill", "bring-up-diag")
+
+
+def user_run_cap_ok(g, p, secs, environ):
+    """A title's run_cap_user row (profile only, never env) allows a non-play run of up to that many seconds when NPS5_RUN_REASON says
+    cache-fill or bring-up-diag (USER: longer bring-up diagnostic runs to get further in game; GTA 2026-11-29, bring-up runs ~8 min 2026-12-18)."""
+    ur = g.run_cap_user(p) if hasattr(g, "run_cap_user") else None
+    reason = environ.get("NPS5_RUN_REASON") or ""
+    return bool(ur) and secs <= int(ur[0]) and any(k in reason for k in USER_CAP_REASONS)
+
+
 def deny_list_problem(env):
     """-> why KYTY_FAST_MATH_DENY is unusable under KYTY_GPU_ACCURACY != high ('' = fine). An unreadable path or a list without one hash
     leaves EVERY shader on fast math: the Metal override keys move and all overrides silently miss (v14 rekey: a laptop path in the
@@ -346,8 +357,9 @@ def check_final(g, p, plan, secs, environ, gpu):
     if getattr(plan, "play", False):
         if secs > PLAY_CAP_S:
             raise Refuse("%d s is over the %d s cap of --play" % (secs, PLAY_CAP_S))
-    elif secs > RUN_CAP_S and not (secs <= CACHE_RUN_CAP_S and is_prepare_run(plan)):
-        raise Refuse("%d s is over the %d s cap (a person playing: --play)" % (secs, RUN_CAP_S))
+    elif secs > RUN_CAP_S and not (secs <= CACHE_RUN_CAP_S and is_prepare_run(plan)) and not user_run_cap_ok(g, p, secs, environ):
+        ur = g.run_cap_user(p) if hasattr(g, "run_cap_user") else None
+        raise Refuse("%d s is over the %d s cap (a person playing: --play)%s" % (secs, RUN_CAP_S, (" (this title's run_cap_user %s s, %s, applies only to runs whose NPS5_RUN_REASON says cache-fill or bring-up-diag, up to that many seconds)" % (ur[0], ur[1])) if ur else ""))
     elif secs > RUN_NO_REASON_S and not environ.get("NPS5_RUN_REASON"):
         raise Refuse("runs over %d s need NPS5_RUN_REASON=<why>" % RUN_NO_REASON_S)
 
@@ -1312,6 +1324,26 @@ def metal_cache_words(tid, environ, directory, app0, make=True):
     return out
 
 
+def title_log(env, tid):
+    """<support>/logs/last.log: where the app launcher points the title's stdout/stderr."""
+    sup = env.get("NPS5_SUPPORT_DIR") or os.path.join(env.get("HOME", ""), "Library", "Application Support", "nativeps5", tid)
+    return os.path.join(sup, "logs", "last.log")
+
+
+def keep_child_log(env, tid, run_dir, since):
+    """The app launcher points the title's stdout/stderr at <support>/logs/last.log (and rotates the last one to previous.log),
+    so run.err only ever held the runner's own config block. Copy this run's last.log into the run dir as child.log (the
+    title's own stderr: std::terminate text, shim traces, [hle-first]) when it was written during the run; returns the path."""
+    src = title_log(env, tid)
+    try:
+        if os.path.getmtime(src) < since: return None
+        dst = os.path.join(run_dir, "child.log")
+        shutil.copyfile(src, dst)
+        return dst
+    except OSError:
+        return None
+
+
 def command_line(plan, timeout_bin="gtimeout"):
     """The exact argv; the environment is passed as a dict (env -i style), shown here as `env -i` words for --dry-run."""
     return [timeout_bin, str(plan.secs), plan.sel["path"]] + plan.args
@@ -1751,7 +1783,12 @@ def watch_run(plan, pr, err_path, environ):
         return None                                  # --play: a paused game or a dark scene is not a failed test
     w = _watch()
     also = [os.path.join(plan.run_dir, "run.out")] if getattr(plan, "renderer", "") == "metal" and is_prepare_run(plan) else []
-    src = w.Sources(err_path, plan.run_dir, plan.env.get("KYTY_FRAME_TIMES_LOG"), w.dump_cap(plan.env), also)
+    if getattr(plan, "renderer", "") == "metal":
+        # the title's stdout/stderr go to <support>/logs/last.log, not run.err: its "[psm] perf: fps=" windows are progress.
+        # Without them a run with no --until (no frame dumps, no frame-times log) saw "last present None" and was stopped as
+        # EARLY_STALL while it was flipping (Wolverine wp15t1, 2026-12-19)
+        also.append(title_log(dict(environ, **plan.env), plan.tid))
+    src = w.Sources(err_path, plan.run_dir, plan.env.get("KYTY_FRAME_TIMES_LOG"), w.dump_cap(plan.env), also, since=time.time() - 5)
     def cpu():
         try:                                         # ps is setuid: a sandbox or an MDM profile may forbid it; not knowing CPU time is no failure
             r = subprocess.run(["ps", "-o", "cputime=", "-p", str(pr.pid)], capture_output=True, text=True).stdout.strip()
@@ -2038,6 +2075,8 @@ def execute(plan, opts, environ, queue_factory=Queue, popen=subprocess.Popen, ha
                     if sw: sw.stop()
                     end_child(pr)
         t1 = time.time()
+        kc = keep_child_log(env, plan.tid, plan.run_dir, t0 - 1)
+        if kc: rj["logs"]["child"] = kc
         rj["rc"] = rc; rj["timings"].update(end=time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(t1)), wall_s=round(t1 - t0, 1))
         rj["verdict"] = "DONE_FIXED" if rc in (0, 124) else ("CRASH" if rc < 0 or rc > 128 else "FAIL_RC%d" % rc)
         if mism:

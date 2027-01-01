@@ -167,11 +167,11 @@ class Rules(Base):
 
     def test_title_rules_from_game_tsv(self):
         self.profile("kind=kyplst\tlimit_mb=448\tcap_mb=2048")
-        self.assertEqual(H.title_rules("PPSA00001", self.env), {"cap_mb": 2048, "limit_mb": 448})
+        self.assertEqual(H.title_rules("PPSA00001", self.env), {"cap_mb": 2048, "limit_mb": 448, "words": []})
 
     def test_title_rules_default_for_unknown_or_missing(self):
-        self.assertEqual(H.title_rules("NOPE", self.env), {"cap_mb": 1024, "limit_mb": None})
-        self.assertEqual(H.title_rules(None, self.env), {"cap_mb": 1024, "limit_mb": None})
+        self.assertEqual(H.title_rules("NOPE", self.env), {"cap_mb": 1024, "limit_mb": None, "words": []})
+        self.assertEqual(H.title_rules(None, self.env), {"cap_mb": 1024, "limit_mb": None, "words": []})
 
     def test_title_rules_never_lower_the_default_cap(self):
         self.profile("kind=kyplst\tcap_mb=512")

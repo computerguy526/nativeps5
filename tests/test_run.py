@@ -378,13 +378,36 @@ class T(unittest.TestCase):
         def follow(pr, judge, src, lsof=None, log=None):
             seen["cpu"], seen["lsof"] = pr.cpu_seconds(), lsof()
             return ("DONE", "x")
-        fake = types.SimpleNamespace(Sources=lambda *a: None, dump_cap=lambda env: 0, judge_for=lambda plan: None, follow=follow)
+        fake = types.SimpleNamespace(Sources=lambda *a, **k: None, dump_cap=lambda env: 0, judge_for=lambda plan: None, follow=follow)
         plan = types.SimpleNamespace(run_dir=tempfile.mkdtemp(), env={}, renderer="", play=False)
         pr = type("P", (), {"poll": lambda s: None, "pid": 4242})()
         def denied(*a, **k): raise PermissionError(1, "Operation not permitted", a[0][0])
         with mock.patch.object(run, "_watch", lambda: fake), mock.patch.object(run.subprocess, "run", denied):
             self.assertEqual(run.watch_run(plan, pr, "/dev/null", {}), ("DONE", "x"))
         self.assertIsNone(seen["cpu"]); self.assertEqual(seen["lsof"], "")
+
+    def test_metal_watch_reads_the_title_log(self):
+        """2026-12-19 (Wolverine wp15t1): the Metal renderer's "[psm] perf: fps=" windows are in <support>/logs/last.log, not run.err;
+        the watcher must tail that log (from this run on), or a run without --until is stopped as EARLY_STALL while it flips."""
+        import types
+        from unittest import mock
+        got = {}
+        def sources(err, rd, times, cap, also, since=None):
+            got["also"], got["since"] = list(also), since
+            return None
+        fake = types.SimpleNamespace(Sources=sources, dump_cap=lambda env: 0, judge_for=lambda plan: None, follow=lambda *a, **k: ("DONE", "x"))
+        sup = tempfile.mkdtemp()
+        plan = types.SimpleNamespace(run_dir=tempfile.mkdtemp(), env={"NPS5_SUPPORT_DIR": sup}, renderer="metal", play=False, tid="PPSA03671",
+                                     until=None, args=[], cls="")
+        pr = type("P", (), {"poll": lambda s: None, "pid": 4242})()
+        with mock.patch.object(run, "_watch", lambda: fake), mock.patch.object(run, "is_prepare_run", lambda p: False):
+            run.watch_run(plan, pr, "/dev/null", {})
+        self.assertEqual(got["also"], [os.path.join(sup, "logs", "last.log")])
+        self.assertIsNotNone(got["since"])
+        plan.renderer = "vulkan"
+        with mock.patch.object(run, "_watch", lambda: fake), mock.patch.object(run, "is_prepare_run", lambda p: False):
+            run.watch_run(plan, pr, "/dev/null", {})
+        self.assertEqual(got["also"], [])
 
     # ---- review findings
     def test_zero_or_negative_seconds_never_reach_the_timeout_tool(self):
@@ -897,6 +920,21 @@ class MissingHostLibs(unittest.TestCase):
             self.assertEqual(run.execute(plan, opts, plan.environ), 2)
         finally:
             run.preflight = saved
+
+
+class KeepChildLog(unittest.TestCase):
+    def test_copies_the_launcher_log_written_during_the_run(self):
+        import time
+        with tempfile.TemporaryDirectory() as d:
+            logs = os.path.join(d, "Library", "Application Support", "nativeps5", "PPSA00000", "logs"); os.makedirs(logs)
+            rd = os.path.join(d, "run"); os.makedirs(rd)
+            open(os.path.join(logs, "last.log"), "w").write("libc++abi: terminating due to uncaught exception\n")
+            got = run.keep_child_log({"HOME": d}, "PPSA00000", rd, time.time() - 5)
+            self.assertEqual(got, os.path.join(rd, "child.log"))
+            self.assertIn("terminating", open(got).read())
+            self.assertIsNone(run.keep_child_log({"HOME": d}, "PPSA00000", rd, time.time() + 60))   # an older run's log is not taken
+            self.assertIsNone(run.keep_child_log({"HOME": d}, "PPSA99999", rd, 0))                  # no log at all
+            self.assertEqual(run.keep_child_log({"NPS5_SUPPORT_DIR": os.path.dirname(logs), "HOME": "/nonexistent"}, "X", rd, 0), os.path.join(rd, "child.log"))
 
 
 class ExitCode(unittest.TestCase):

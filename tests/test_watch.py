@@ -386,3 +386,57 @@ class TornLines(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PerfWindowsArePresents(unittest.TestCase):
+    """2026-12-19 (Wolverine wp15t1): a Metal run without --until has no frame dumps and no frame-times log, and the title's
+    "[psm] perf: fps=" windows go to its own log (logs/last.log), not run.err: the watcher saw "last present None" and stopped a
+    flipping game as EARLY_STALL at 171 s. The title log is now a source; its perf windows keep the run alive, a real freeze still stalls."""
+    PERF = "[psm] perf: fps=%.1f draws=151.6 dispatches=3104.8 passes=41.9"
+    BOOT = [(t, "[ps4-mem] sceKernelMapDirectMemory SUCCESS") for t in range(1, 64, 2)]   # the title's boot lines before its first flip
+
+    def drive(self, events, secs=300):
+        clock = [0.0]
+        def sleep(s): clock[0] += s
+        pr = Child(clock, secs)
+        r = W.follow(pr, Judge(secs, None, max_s=secs), Src(clock, events), now=lambda: clock[0], sleep=sleep)
+        return r[0], clock[0]
+
+    def test_perf_windows_without_a_present_marker_are_no_stall(self):
+        ev = self.BOOT + [(t, self.PERF % 13.2) for t in range(64, 300, 20)]   # flips from 64 s on, a window every ~20 s, no marker
+        v, t = self.drive(ev)
+        self.assertIsNone(v, (v, t)); self.assertGreaterEqual(t, 300)
+
+    def test_perf_windows_that_stop_still_stall(self):
+        ev = self.BOOT + [(t, self.PERF % 13.2) for t in range(64, 140, 20)]   # flips stop at ~124 s: a real freeze
+        v, t = self.drive(ev)
+        self.assertEqual(v, W.STALL); self.assertTrue(160 <= t <= 200, t)
+
+    def test_no_perf_window_at_all_stalls(self):
+        v, t = self.drive([(1, "[nps5-config] title=PPSA03671")])
+        self.assertEqual(v, W.STALL)
+
+    def test_zero_fps_window_is_no_progress(self):
+        ev = self.BOOT + [(t, self.PERF % 13.2) for t in range(64, 100, 20)] + [(t, self.PERF % 0.0) for t in range(100, 300, 20)]
+        v, t = self.drive(ev)
+        self.assertEqual(v, W.STALL)
+
+    def test_title_log_tail_skips_a_stale_file_and_follows_a_rotation(self):
+        with tempfile.TemporaryDirectory() as d:
+            lg = os.path.join(d, "last.log")
+            open(lg, "w").write(self.PERF % 30 + "\n")
+            old = os.path.getmtime(lg) - 100
+            os.utime(lg, (old, old))                                         # the previous run's log, before the launcher rotates it
+            t = W.Tail(lg, since=old + 50)
+            self.assertEqual(t.lines(), [])
+            os.rename(lg, os.path.join(d, "previous.log"))                   # rotation: a new file (new inode) with this run's lines
+            open(lg, "w").write("a\n" + self.PERF % 12 + "\nhalf")
+            self.assertEqual(t.lines(), ["a", self.PERF % 12])
+            open(lg, "a").write("line\n")
+            self.assertEqual(t.lines(), ["halfline"])
+
+    def test_sources_read_the_title_log_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            lg = os.path.join(d, "last.log"); open(lg, "w").write(self.PERF % 12 + "\n")
+            s = W.Sources(os.path.join(d, "e"), d, also=[lg], since=0)
+            self.assertEqual(s.more_lines(), [self.PERF % 12])

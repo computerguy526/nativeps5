@@ -159,7 +159,7 @@ class AstroEUProfile(unittest.TestCase):
         # v1.4.7: measured on 01.019 (box 3 + laptop) and on SAROS (sarosmem 2026-12-03, box 3: the guard exit after the prologue gone);
         # the other titles were not A/B-ed, so no other profile or preset sets it
         for tid in sorted(os.listdir(os.path.join(game.REPO, "games"))):
-            if tid not in (EU, "PPSA07631") and os.path.isfile(os.path.join(game.REPO, "games", tid, "game.tsv")):
+            if tid not in (EU, "PPSA07631", "PPSA03671") and os.path.isfile(os.path.join(game.REPO, "games", tid, "game.tsv")):
                 self.assertNotIn("MallocLargeCache", env(tid), tid)
         for f in os.listdir(os.path.join(game.REPO, "titles")):
             if f.endswith(".env"):

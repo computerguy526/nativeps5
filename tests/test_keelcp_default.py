@@ -14,6 +14,7 @@ game = importlib.util.module_from_spec(spec); spec.loader.exec_module(game)
 GAMES = os.path.join(HERE, "..", "games")
 M4 = dict(chip="Apple M4 Pro", chip_key="m4pro", gen=4, gpufam="g16", pcores=10, ram_gb=24, os="27.2", os_major=27, osbuild="26B131", **{"class": "m4pro-24g"})
 TITLES = ("PPSA21567", "PPSA07631", "PPSA34056", "PPSA28997", "PPSA19461", "PPSA01325", "PPSA24096")  # Cronos joined 12-15 (rc5c Keel smoke)
+BRINGUP = ("PPSA03671",)  # bring-up branch profiles (docs/bringup/): never A/B-ed on the Keel runtime, no Keel rows
 SET = ["KEEL_CP", "KEEL_CP_DRAW_STAGE", "KEEL_CP_FLUSH_ASK", "KEEL_CP_SLICE_DRAIN", "KEEL_CP_WAIT_NOW", "KEEL_CP_WAKE_PARITY", "KEEL_CP_WAIT_ASK", "KEEL_CP_CARRY_ASK"]
 
 
@@ -42,7 +43,7 @@ class KeelCpDefault(unittest.TestCase):
 
     def test_other_titles_keep_only_the_ask_words(self):
         for t in sorted(os.listdir(GAMES)):
-            if t in TITLES or not os.path.isfile(os.path.join(GAMES, t, "game.tsv")):
+            if t in TITLES or t in BRINGUP or not os.path.isfile(os.path.join(GAMES, t, "game.tsv")):
                 continue
             e = env(os.path.join(GAMES, t), "keel")
             self.assertEqual(sorted(k for k in e if k.startswith("KEEL_")), ["KEEL_CP_CARRY_ASK", "KEEL_CP_WAIT_ASK"], t)

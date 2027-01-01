@@ -314,11 +314,20 @@ def judge_for(plan, environ=None, max_s=None):
 
 
 class Tail:
-    """The new whole lines of a growing text file."""
-    def __init__(self, path):
-        self.path, self.pos, self.buf = path, 0, ""
+    """The new whole lines of a growing text file. With `since` (epoch s) a file last written before it is not read (the
+    previous run's log before the launcher rotates it), and a file that was replaced (new inode: a rotation) is read from its start."""
+    def __init__(self, path, since=None):
+        self.path, self.pos, self.buf, self.since, self.ino = path, 0, "", since, None
 
     def lines(self):
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            return []
+        if self.since is not None and st.st_mtime < self.since:
+            return []
+        if st.st_ino != self.ino:
+            self.ino, self.pos, self.buf = st.st_ino, 0, ""
         try:
             with open(self.path, "r", errors="replace") as f:
                 f.seek(self.pos)
@@ -332,9 +341,11 @@ class Tail:
 
 class Sources:
     """Polls the files a run writes: new stderr text, perf csv rows, the newest dumped frame. Cheap; each call is incremental."""
-    def __init__(self, err_path, run_dir, times_log=None, dump_cap=None, also=()):
+    def __init__(self, err_path, run_dir, times_log=None, dump_cap=None, also=(), since=None):
         self.err, self.dir = err_path, run_dir
-        self.also = [Tail(p) for p in also]          # other logs whose lines count too (a prepare on the Metal renderer says its counts on stdout)
+        # other logs whose lines count too: a prepare on the Metal renderer says its counts on stdout, and the title's own log
+        # (<support>/logs/last.log) carries the "[psm] perf: fps=" windows, the only present signal of a run without --until
+        self.also = [Tail(p, since) for p in also]
         self.dump_cap, self.dumps = dump_cap, 0      # KYTY_DUMP_FRAMES: how many frame dumps the run may write; how many are there
         self.times_log, self.times_pos, self.times_n = times_log, 0, 0     # KYTY_FRAME_TIMES_LOG: one line per presented frame
         self.pos, self.buf, self.seen_bmp, self.csv_n = 0, "", None, 0
